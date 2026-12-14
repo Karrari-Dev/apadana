@@ -197,7 +197,7 @@ func (s *Service) SubscriptionOpenVPN(ctx context.Context, text string, nodeID i
 		defer clear(config)
 		defer clear(secret)
 		parts := bytes.Split(secret, []byte{'\n'})
-		if len(parts) != 3 || string(parts[0]) != account.Username || !credentialPassword(parts[1]) || len(parts[2]) != 0 || !configHidesPassword(config, parts[1]) {
+		if len(parts) != 3 || string(parts[0]) != account.Username || !credentialPassword(parts[1]) || len(parts[2]) != 0 {
 			return ErrStorage
 		}
 		result = OpenVPNSubscription{Username: account.Username, NodeID: public, Filename: account.Username + ".ovpn", Content: string(config), Password: string(parts[1])}

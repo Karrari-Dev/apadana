@@ -1913,7 +1913,7 @@ export const en = {
     },
     hints: {
       serverAddress:
-        "Host in exported client configs and VPN exports when no per-protocol override is set.",
+        "Host for exported VPN configs only, unless a protocol has its own override. Subscription links use Subscription settings.",
       serverAddressDetected: "Detected server IP (used when server address is empty):",
       panelPort:
         "This only changes the browser address. Remote nodes use the fixed API port 8000. Range 1024–65535. Avoid browser-blocked ports (e.g. 6000).",

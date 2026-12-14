@@ -6,6 +6,33 @@ import (
 	"testing"
 )
 
+func TestConfigExportHostDoesNotChangeSubscriptionOrNodeLinks(t *testing.T) {
+	store := NewMemory(8443)
+	store.values.DetectedAddress = "203.0.113.10"
+	if _, err := store.SetServerAddress("vpn.example.test"); err != nil {
+		t.Fatal(err)
+	}
+	if store.ExportHost() != "vpn.example.test" {
+		t.Fatal("config host override ignored")
+	}
+	if store.NodeOrigin("http://panel.example.test:8443") != "http://panel.example.test:8000" {
+		t.Fatal("config host changed node origin")
+	}
+	if got := store.ExampleLink(); got != "http://203.0.113.10:2099/sub/<token>" {
+		t.Fatalf("config host changed subscription fallback: %s", got)
+	}
+	sub := "sub.example.test"
+	if _, err := store.SetSubscription(nil, nil, &sub); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SetServerAddress("198.51.100.12"); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.ExampleLink(); got != "http://sub.example.test:2099/sub/<token>" {
+		t.Fatalf("config host changed explicit subscription link: %s", got)
+	}
+}
+
 func TestSubscriptionPortalKeepsThePanelDoor(t *testing.T) {
 	store := NewMemory(8443)
 	store.values.DetectedAddress = "203.0.113.10"

@@ -5,7 +5,7 @@ import { resolve, dirname } from "node:path";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const version = readFileSync(resolve(root, "../VERSION"), "utf8").trim();
-if (version !== "1.0.0") throw new Error("Unexpected Go panel version");
+if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Unexpected Go panel version");
 if (existsSync(resolve(root, "src/app/dev"))) throw new Error("Review routes must not enter product build");
 const result = spawnSync(process.execPath, [resolve(root, "node_modules/next/dist/bin/next"), "build"], {
   cwd: root, stdio: "inherit",

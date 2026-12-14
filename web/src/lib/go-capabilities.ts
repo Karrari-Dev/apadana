@@ -10,7 +10,7 @@ export const GO_UNAVAILABLE_FA = "این قابلیت در این نسخهٔ و�
 
 export interface GoNode { id: number; name: string; is_main: boolean; protocols: string[] }
 export interface GoCapabilities {
-  version: "1.0.0"; protocols: string[]; managed_policies: boolean;
+  version: "1.0.1"; protocols: string[]; managed_policies: boolean;
   device_connection_limit: false; sessions: false; subscription: false; bulk: boolean;
   nodes: GoNode[];
 }

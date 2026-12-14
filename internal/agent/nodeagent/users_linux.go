@@ -117,7 +117,8 @@ func syncAccountsFor(ctx context.Context, cfg Config, accounts []desiredAccount,
 		}
 		if cfg.selected("openvpn") && has(account.Protocols, "openvpn") {
 			if open {
-				auth = append(auth, fmt.Sprintf("%s\t%s\t%d\t%d", account.Username, account.OpenVPNPassword, door, account.SessionsElsewhere))
+				encoded := strings.NewReplacer("%", "%25", "\t", "%09").Replace(account.OpenVPNPassword)
+				auth = append(auth, fmt.Sprintf("%s\t%s\t%d\t%d\tapv2", account.Username, encoded, door, account.SessionsElsewhere))
 			}
 			if publishClientFiles(address) {
 				file, err := cachedOpenVPNClient(cfg, account, address, mine)
@@ -618,9 +619,6 @@ func openVPNClient(cfg Config, account desiredAccount, address string) (postedCo
 	if err != nil {
 		return postedConfig{}, err
 	}
-	if strings.Contains(body, account.OpenVPNPassword) && account.OpenVPNPassword != "" {
-		return postedConfig{}, errString("openvpn file contains the password")
-	}
 	return postedConfig{Username: account.Username, Protocol: "openvpn", Filename: clientprofile.StorageName(account.Username, clientprofile.OpenVPNExtension), Content: body, Secret: account.OpenVPNPassword}, nil
 }
 
@@ -760,10 +758,10 @@ func writeOpenVPNAuth(rows []string) error {
 	if len(rows) > 0 {
 		body = strings.Join(rows, "\n") + "\n"
 	}
-	if err := writeChanged(filepath.Join(dir, "users"), []byte(body), 0600); err != nil {
+	if err := writeChanged(filepath.Join(dir, "auth.sh"), []byte(nodeOpenVPNAuth), 0700); err != nil {
 		return err
 	}
-	if err := writeChanged(filepath.Join(dir, "auth.sh"), []byte(nodeOpenVPNAuth), 0700); err != nil {
+	if err := writeChanged(filepath.Join(dir, "users"), []byte(body), 0600); err != nil {
 		return err
 	}
 	if err := writeChanged(filepath.Join(dir, "connect.sh"), []byte(nodeOpenVPNConnect), 0700); err != nil {

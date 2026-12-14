@@ -31,7 +31,7 @@ import json, pathlib, sys
 path, digest = sys.argv[1:]
 pathlib.Path(path).write_text(json.dumps({
     "schema_version": 1,
-    "version": "1.0.0",
+    "version": "1.0.1",
     "build_id": "ab" * 32,
     "commit": "cd" * 20,
     "sha256": digest,
@@ -66,9 +66,9 @@ verify_release_dir "$dir"
       if [[ $mode == update ]]; then
         source "$root/scripts/apadana"
         release_arch() { printf '%s\n' "$picked"; }
-        fetch() { prepare_release "$1" v1.0.0; }
+        fetch() { prepare_release "$1" v1.0.1; }
       else
-        fetch() { fetch_release "$1" v1.0.0; }
+        fetch() { fetch_release "$1" v1.0.1; }
       fi
       for arch in amd64 arm64; do
         picked=$arch
@@ -206,7 +206,7 @@ fi
   grep -qx -- '--permanent --add-port=8000/tcp' "$calls" || fail "permanent firewalld rule missing"
   grep -qx -- '--add-port=8000/tcp' "$calls" || fail "runtime firewalld rule missing"
 )
-[[ $(release_tag "") == v1.0.0 ]] || fail "installer is not pinned to its release"
+[[ $(release_tag "") == v1.0.1 ]] || fail "installer is not pinned to its release"
 [[ $(release_tag v1.2.3-rc.2) == v1.2.3-rc.2 ]] || fail "explicit release tag was not kept"
 for invalid in main latest 'v1/other' v1.2; do
   if (release_tag "$invalid") >/dev/null 2>&1; then fail "mutable or invalid ref accepted"; fi
@@ -214,7 +214,7 @@ done
 APADANA_REF=v1.2.3
 [[ $(release_script scripts/apadana) == "https://raw.githubusercontent.com/$APADANA_REPO/v1.2.3/scripts/apadana" ]] || fail "CLI tag mismatch"
 [[ $(release_script scripts/provision-ubuntu-runtime.sh) == "https://raw.githubusercontent.com/$APADANA_REPO/v1.2.3/scripts/provision-ubuntu-runtime.sh" ]] || fail "runtime tag mismatch"
-[[ $help_text == *'/v1.0.0/install.sh'* && $help_text != *'/main/install.sh'* ]] || fail "install help uses a mutable branch"
+[[ $help_text == *'/v1.0.1/install.sh'* && $help_text != *'/main/install.sh'* ]] || fail "install help uses a mutable branch"
 make_source="$dir/source"
 mkdir "$make_source"
 bad_local="$dir/missing-release"

@@ -88,7 +88,7 @@ func (s *Service) ExportOpenVPN(ctx context.Context, token [32]byte, userID, nod
 		defer clear(config)
 		defer clear(secret)
 		parts := bytes.Split(secret, []byte{'\n'})
-		if len(parts) != 3 || string(parts[0]) != account.Username || !credentialPassword(parts[1]) || len(parts[2]) != 0 || !configHidesPassword(config, parts[1]) {
+		if len(parts) != 3 || string(parts[0]) != account.Username || !credentialPassword(parts[1]) || len(parts[2]) != 0 {
 			return ErrStorage
 		}
 		result = OpenVPNExport{Username: account.Username, NodeID: nodeID, Filename: account.Username + ".ovpn", Content: string(config), Password: string(parts[1])}

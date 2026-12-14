@@ -67,25 +67,13 @@ func renderProfile(cert Certificate, pass []byte, resourceID, loginName, host st
 		return Profile{}, ErrInvalid
 	}
 	defer clear(keyPEM)
-	var body bytes.Buffer
-	fmt.Fprintf(&body, "client\ndev tun\nproto udp\nexplicit-exit-notify 1\nremote %s %d\nnobind\nremote-cert-tls server\ndata-ciphers AES-256-GCM\ndata-ciphers-fallback AES-256-GCM\nauth SHA256\ntls-version-min 1.2\nauth-user-pass\ntun-mtu 1400\nmssfix 1360\nignore-unknown-option block-ipv6\nblock-ipv6\npull-filter ignore \"route-ipv6\"\npull-filter ignore \"ifconfig-ipv6\"\nverb 3\n", host, port)
-	writePEM(&body, "ca", "CERTIFICATE", cert.CA.Raw)
-	writePEM(&body, "cert", "CERTIFICATE", cert.Client.Raw)
-	body.WriteString("<key>\n")
-	body.Write(keyPEM)
-	body.WriteString("</key>\n")
-	config := append([]byte(nil), body.Bytes()...)
-	secret := append(append([]byte(loginName), '\n'), pass...)
-	secret = append(secret, '\n')
-	header := config
-	if cut := bytes.Index(config, []byte("<ca>\n")); cut >= 0 {
-		header = config[:cut]
-	}
-	if bytes.Contains(header, pass) || bytes.Contains(config, []byte("/var/lib/apadana")) || bytes.Contains(config, []byte("auth-user-pass ")) || !bytes.Contains(config, []byte("auth-user-pass\n")) || !bytes.Contains(config, []byte("tun-mtu 1400\n")) || !bytes.Contains(config, []byte("mssfix 1360\n")) {
+	config, err := ManagedClientProfile("udp", host, port, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.CA.Raw}), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Client.Raw}), keyPEM)
+	if err != nil || !passwordAccepted(pass) {
 		clear(config)
-		clear(secret)
 		return Profile{}, ErrInvalid
 	}
+	secret := append(append([]byte(loginName), '\n'), pass...)
+	secret = append(secret, '\n')
 	return Profile{config: config, password: secret}, nil
 }
 

@@ -20,7 +20,7 @@ import (
 	"apadana.local/apadana/internal/protocols/wireguard"
 )
 
-const Version = "1.0.0"
+const Version = "1.0.1"
 const maxInputBytes = 96 << 10
 
 var (

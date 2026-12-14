@@ -13,7 +13,7 @@ func TestWGProductCatalogPGRealAssignmentsAndCapabilities(t *testing.T) {
 	before := managedFullSnapshot(t, f)
 	for _, id := range []int64{0, a.ID} {
 		c, e := f.service.Catalog(f.ctx, f.token, id)
-		if e != nil || c.Version != "1.0.0" || !c.ManagedPolicies || len(c.Nodes) != 1 || c.Nodes[0].ID != 1 || c.Nodes[0].Name != "Main" || !c.Nodes[0].Main || len(c.Protocols) != 1 || c.Protocols[0] != "wireguard" || c.DeviceConnectionLimit || c.Sessions || c.Subscription || !c.Bulk {
+		if e != nil || c.Version != "1.0.1" || !c.ManagedPolicies || len(c.Nodes) != 1 || c.Nodes[0].ID != 1 || c.Nodes[0].Name != "Main" || !c.Nodes[0].Main || len(c.Protocols) != 1 || c.Protocols[0] != "wireguard" || c.DeviceConnectionLimit || c.Sessions || c.Subscription || !c.Bulk {
 			t.Fatal("catalog fabricated capabilities or lost registered main")
 		}
 		raw, e := json.Marshal(c)

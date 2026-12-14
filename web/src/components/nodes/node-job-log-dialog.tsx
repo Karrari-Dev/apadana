@@ -5,6 +5,7 @@ import { Ban, CheckCircle2, Loader2, XCircle } from "lucide-react";
 import { nodesApi } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/client";
 import { useI18n } from "@/components/providers/i18n-provider";
+import { NodeJobOutput } from "@/components/nodes/node-job-output";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,6 +15,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { NodeJobStatus, NodeProvisionStatus } from "@/types/api";
+import shellStyles from "@/components/layout/panel-shell.module.css";
+import userStyles from "@/components/users/users.module.css";
 
 const POLL_MS = 1200;
 
@@ -85,13 +88,13 @@ export function NodeJobLogDialog({
 
   return (
     <Dialog open={jobId !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="!flex app-dialog-max-h min-h-0 w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
-        <DialogHeader className="shrink-0 space-y-1.5 border-b border-border px-5 py-4 pe-11 sm:px-8">
+      <DialogContent data-users-modal="form" className={`apd-neo-tokens app-dialog-max-h min-h-0 ${shellStyles.dialog} ${userStyles.dialog}`}>
+        <DialogHeader className={userStyles.dialogHeader}>
           <DialogTitle>{t("nodes.jobs.logTitle")}</DialogTitle>
           <DialogDescription>{t("nodes.jobs.logDesc")}</DialogDescription>
         </DialogHeader>
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-5 sm:px-8">
-          <div className="flex items-start gap-2 text-sm">
+        <div className={userStyles.dialogBody}>
+          <div className="flex items-start gap-2 text-sm" role="status">
             {running ? (
               <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-muted-foreground" />
             ) : null}
@@ -112,14 +115,9 @@ export function NodeJobLogDialog({
               {!missing && phase === "cancelled" && t("nodes.jobs.cancelled")}
             </span>
           </div>
-          <pre
-            ref={logRef}
-            className="max-h-[min(calc(var(--app-height)*0.5),22rem)] overflow-y-auto whitespace-pre-wrap break-all rounded-md log-terminal p-3 font-mono text-xs leading-relaxed"
-          >
-            {status?.log || t("nodes.form.waitingOutput")}
-          </pre>
+          <NodeJobOutput outputRef={logRef} log={status?.log ?? ""} waiting={t("nodes.form.waitingOutput")} />
         </div>
-        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-border bg-card px-5 py-4 sm:flex-row sm:justify-end sm:px-8">
+        <div className={userStyles.dialogActions}>
           {running && jobId ? (
             <Button
               type="button"
@@ -146,7 +144,7 @@ export function NodeJobLogDialog({
               {t("nodes.jobs.cancel")}
             </Button>
           ) : null}
-          <Button type="button" onClick={onClose}>
+          <Button type="button" variant={running ? "outline" : "default"} data-panel-span={!running ? "" : undefined} onClick={onClose}>
             {running ? t("nodes.form.runInBackground") : t("nodes.form.close")}
           </Button>
         </div>
