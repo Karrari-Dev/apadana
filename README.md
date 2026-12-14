@@ -40,5 +40,9 @@ For remote nodes, open **Nodes** in the panel. Use SSH-assisted installation or 
 ## Support and license
 
 Report bugs in [GitHub Issues](https://github.com/Karrari-Dev/apadana/issues) with your version, operating system, architecture and steps to reproduce. Remove passwords, tokens, private keys and server addresses before sharing logs. Report suspected security issues privately where possible.
+## Community and support
+
+- [Official Telegram channel](https://t.me/panel_Apadana) — release announcements and guides
+- [Telegram support group](https://t.me/ApadanaGap) — questions and help
 
 Apadana is licensed under [AGPL-3.0-only](LICENSE). See [third-party notices](THIRD-PARTY-NOTICES).
