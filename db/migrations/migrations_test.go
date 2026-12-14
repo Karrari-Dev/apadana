@@ -9,7 +9,7 @@ import (
 
 func TestMigrationManifestMatchesTheEmbeddedFiles(t *testing.T) {
 	entries, err := Manifest()
-	if err != nil || len(entries) != 73 {
+	if err != nil || len(entries) != 74 {
 		t.Fatal("migration manifest unavailable")
 	}
 	for i, entry := range entries {

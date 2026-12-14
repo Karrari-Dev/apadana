@@ -10,6 +10,7 @@ import (
 
 type ShopSession struct {
 	ID                   int64
+	Pending              bool
 	OpenVPN, Cisco, L2TP string
 }
 
@@ -173,6 +174,17 @@ ORDER BY b.node_id, b.peer_resource_id`, current.ResourceID)
 	}))
 }
 
+func (s *Service) ConfirmLocalRevocations(ctx context.Context, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if s == nil || s.pool == nil || len(ids) > 64 {
+		return ErrInvalid
+	}
+	_, err := s.pool.Exec(ctx, `UPDATE user_accounts SET local_revoke_pending=false WHERE id=ANY($1::bigint[]) AND local_revoke_pending AND deleted`, ids)
+	return serviceError(ctx, err)
+}
+
 func (s *Service) ShopSessions(ctx context.Context) ([]ShopSession, error) {
 	if s == nil || s.pool == nil {
 		return nil, nil
@@ -180,12 +192,12 @@ func (s *Service) ShopSessions(ctx context.Context) ([]ShopSession, error) {
 	shopSessionMu.Lock()
 	cursor := shopSessionCursor
 	shopSessionMu.Unlock()
-	rows, err := s.pool.Query(ctx, `SELECT u.id, u.resource_id::text, u.username,
+	rows, err := s.pool.Query(ctx, `SELECT u.id, u.resource_id::text, u.username, u.local_revoke_pending,
 COALESCE((u.policy->>'openvpn_enabled')::boolean, false),
 COALESCE((u.policy->>'anyconnect_enabled')::boolean, false),
 COALESCE((u.policy->>'l2tp_enabled')::boolean, false)
 FROM user_accounts u
-WHERE NOT u.deleted AND NOT u.active AND u.id > $1
+WHERE (u.local_revoke_pending OR (NOT u.deleted AND NOT u.active)) AND u.id > $1
 AND (COALESCE((u.policy->>'openvpn_enabled')::boolean, false)
   OR COALESCE((u.policy->>'anyconnect_enabled')::boolean, false)
   OR COALESCE((u.policy->>'l2tp_enabled')::boolean, false))
@@ -199,7 +211,7 @@ ORDER BY u.id LIMIT 64`, cursor)
 		var item ShopSession
 		var openvpn, cisco, l2tp bool
 		var resource, username string
-		if err = rows.Scan(&item.ID, &resource, &username, &openvpn, &cisco, &l2tp); err != nil {
+		if err = rows.Scan(&item.ID, &resource, &username, &item.Pending, &openvpn, &cisco, &l2tp); err != nil {
 			return nil, serviceError(ctx, err)
 		}
 		if openvpn {

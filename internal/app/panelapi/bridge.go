@@ -339,7 +339,8 @@ func bridgeConnection(parent context.Context, c Config, pool *pgxpool.Pool, box 
 				rebaseLocalPolicies(ctx, client, service, c.NodeID)
 				rebasedAt = time.Now()
 			}
-			_, _ = worker.RunWork(ctx)
+			_, workErr := worker.RunWork(ctx)
+			noteChange(&wireGuardWorkState, "wireguard worker", workErr)
 			if client.AuthenticatedNode() != c.NodeID || !wait(ctx, time.Second) {
 				return
 			}
@@ -425,7 +426,7 @@ func bridgeConnection(parent context.Context, c Config, pool *pgxpool.Pool, box 
 			scope.observe(liveNames, time.Now())
 
 			pass.mark("live")
-			_ = ovpnaccess.EnforceRemote(ctx, pool, func(ctx context.Context, accounts []ovpnaccess.Account) error {
+			openVPNErr := ovpnaccess.EnforceRemote(ctx, pool, func(ctx context.Context, accounts []ovpnaccess.Account) error {
 				cisco := service.CiscoLive()
 				for i := range accounts {
 					credit := cisco[accounts[i].Name]
@@ -446,10 +447,11 @@ func bridgeConnection(parent context.Context, c Config, pool *pgxpool.Pool, box 
 				return err
 			})
 
+			noteChange(&openVPNEnforceState, "openvpn enforce", openVPNErr)
 			pass.mark("openvpn-enforce")
 			ocservLive := service.LiveByLogin(ctx, false)
 			scope.observe(creditNames(ocservLive), time.Now())
-			_ = ocservaccess.EnforceRemote(ctx, pool, ocservLive, func(ctx context.Context, accounts []ocservaccess.Account) error {
+			ocservErr := ocservaccess.EnforceRemote(ctx, pool, ocservLive, func(ctx context.Context, accounts []ocservaccess.Account) error {
 				limits := ocservDecision(accounts)
 				plan := scope.plan("ocserv", ocservKeys(limits), ocservDigests(limits), time.Now())
 				var err error
@@ -463,6 +465,7 @@ func bridgeConnection(parent context.Context, c Config, pool *pgxpool.Pool, box 
 				}
 				return err
 			})
+			noteChange(&ocservEnforceState, "anyconnect enforce", ocservErr)
 			pass.mark("ocserv-enforce")
 			ciscoCtx, ciscoStop := context.WithTimeout(ctx, 3*time.Second)
 			if cisco, ciscoErr := client.OcservUsage(ciscoCtx); ciscoErr == nil {
@@ -496,7 +499,7 @@ func bridgeConnection(parent context.Context, c Config, pool *pgxpool.Pool, box 
 			})
 			noteChange(&l2tpEnforceState, "l2tp enforce", l2tpErr)
 			pass.mark("l2tp")
-			_ = closeShopSessions(ctx, service, client)
+			noteChange(&localRevocationState, "local session revocation", closeShopSessions(ctx, service, client, c.NodeID))
 			gate.run(ctx, time.Now(), func(ctx context.Context) (wgservice.ProtocolStamps, error) {
 				short, stop := context.WithTimeout(ctx, 3*time.Second)
 				defer stop()
@@ -681,7 +684,7 @@ func l2tpDecision(accounts []l2tpaccess.Account) []wgipc.L2TPLimit {
 	return out
 }
 
-func closeShopSessions(ctx context.Context, service *wgservice.Service, client *wgipc.Client) error {
+func closeShopSessions(ctx context.Context, service *wgservice.Service, client *wgipc.Client, nodeID string) error {
 	if service == nil || client == nil {
 		return nil
 	}
@@ -707,22 +710,55 @@ func closeShopSessions(ctx context.Context, service *wgservice.Service, client *
 				l2tp = append(l2tp, wgipc.L2TPLimit{Name: row.L2TP, Deadline: 1, Now: 2})
 			}
 		}
-		short, stop := context.WithTimeout(ctx, 5*time.Second)
+		pendingOpenVPN, pendingCisco, pendingL2TP := false, false, false
+		for _, row := range rows {
+			if row.Pending {
+				pendingOpenVPN = pendingOpenVPN || row.OpenVPN != ""
+				pendingCisco = pendingCisco || row.Cisco != ""
+				pendingL2TP = pendingL2TP || row.L2TP != ""
+			}
+		}
+		run := func(closeSessions func(context.Context) error, publish func(context.Context) error, pending bool) error {
+			short, stop := context.WithTimeout(ctx, 5*time.Second)
+			err := closeSessions(short)
+			stop()
+			if err == nil && pending {
+				err = publish(ctx)
+			}
+			return err
+		}
+		var ovErr, csErr, lErr error
 		if len(openvpn) > 0 {
-			_ = client.EnforceOpenVPN(short, openvpn)
+			ovErr = run(func(c context.Context) error { return client.EnforceOpenVPNPartial(c, openvpn) }, func(c context.Context) error { return pushOpenVPNTrust(c, service, client, nodeID) }, pendingOpenVPN)
 		}
 		if len(cisco) > 0 {
-			_ = client.EnforceOcserv(short, cisco)
+			csErr = run(func(c context.Context) error { return client.EnforceOcservPartial(c, cisco) }, func(c context.Context) error { return pushOcservLogins(c, service, client, nodeID) }, pendingCisco)
 		}
 		if len(l2tp) > 0 {
-			_, _ = client.EnforceL2TP(short, l2tp)
+			lErr = run(func(c context.Context) error { _, err := client.EnforceL2TP(c, l2tp); return err }, func(c context.Context) error { return pushL2TPLogins(c, service, client, nodeID) }, pendingL2TP)
 		}
-		stop()
+		var confirmed []int64
+		for _, row := range rows {
+			if row.Pending && (row.OpenVPN == "" || ovErr == nil) && (row.Cisco == "" || csErr == nil) && (row.L2TP == "" || lErr == nil) {
+				confirmed = append(confirmed, row.ID)
+			}
+		}
+		if err := service.ConfirmLocalRevocations(ctx, confirmed); err != nil {
+			return err
+		}
+		if err := errors.Join(ovErr, csErr, lErr); err != nil {
+			return err
+		}
 		if len(rows) < 64 {
 			return nil
 		}
 	}
 	return nil
+}
+
+var localRevocationState, wireGuardWorkState, openVPNEnforceState, ocservEnforceState struct {
+	sync.Mutex
+	last string
 }
 
 var l2tpEnforceState struct {

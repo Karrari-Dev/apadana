@@ -954,7 +954,7 @@ func (s *Store) EraseReady(ctx context.Context) error {
 	eraseMu.Lock()
 	after := eraseCursor
 	eraseMu.Unlock()
-	rows, err := s.pool.Query(ctx, `SELECT u.id FROM user_accounts u WHERE u.erase_pending AND u.id > $1 AND NOT EXISTS (
+	rows, err := s.pool.Query(ctx, `SELECT u.id FROM user_accounts u WHERE u.erase_pending AND NOT u.local_revoke_pending AND u.id > $1 AND NOT EXISTS (
   SELECT 1 FROM node_commands c
   WHERE c.acked_at IS NULL AND c.kind='drop'
   AND (c.payload->>'resource_id'=u.resource_id::text OR c.payload->>'username'=u.username)

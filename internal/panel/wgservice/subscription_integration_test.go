@@ -104,6 +104,29 @@ func TestManagedPGOpenVPNSubscriptionServesTheClientFile(t *testing.T) {
 	if err = f.service.EraseReady(f.ctx); err != nil {
 		t.Fatal("erasure failed")
 	}
+	var awaiting bool
+	if err = f.pool.QueryRow(f.ctx, `SELECT local_revoke_pending FROM user_accounts WHERE id=$1`, on.ID).Scan(&awaiting); err != nil || !awaiting {
+		t.Fatal("erasure must wait for local revocation", err)
+	}
+	rows, err := f.service.ShopSessions(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, row := range rows {
+		if row.ID == on.ID && row.Pending && row.OpenVPN == on.ResourceID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("deleted account not queued for local revocation")
+	}
+	if err = f.service.ConfirmLocalRevocations(f.ctx, []int64{on.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.service.EraseReady(f.ctx); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = f.service.SubscriptionOpenVPN(f.ctx, rotated.Token, 0, false); !errors.Is(err, ErrNotFound) {
 		t.Fatal("the erased link still served the file")
 	}

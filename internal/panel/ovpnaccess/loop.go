@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"apadana.local/apadana/internal/domain/command"
+	"apadana.local/apadana/internal/panel/users"
 	"apadana.local/apadana/internal/protocols/openvpn"
 	"github.com/jackc/pgx/v5"
 )
@@ -37,6 +38,7 @@ SELECT u.resource_id::text,
        CASE WHEN (u.policy->>'expiry_days') ~ '^[0-9]{1,4}$' THEN u.policy->>'expiry_days' ELSE '' END,
        COALESCE(u.policy->>'expiry_at', ''),
        u.created_at,
+       ` + users.AccountDeadlineSQL + `,
        EXTRACT(EPOCH FROM clock_timestamp())::bigint,
        COALESCE(bp.cutoff_upload_bytes::text, ''),
        COALESCE(bp.cutoff_download_bytes::text, ''),
@@ -165,8 +167,8 @@ func loadAccounts(ctx context.Context, q Querier) ([]Account, error) {
 		for rows.Next() {
 			var resource, volume, speed, expiryType, expiryDays, expiryAt, cutUp, cutDown, lateUp, lateDown string
 			var created time.Time
-			var now, otherUp, otherDown, id int64
-			if err = rows.Scan(&resource, &volume, &speed, &expiryType, &expiryDays, &expiryAt, &created, &now, &cutUp, &cutDown, &lateUp, &lateDown, &otherUp, &otherDown, &id); err != nil {
+			var deadline, now, otherUp, otherDown, id int64
+			if err = rows.Scan(&resource, &volume, &speed, &expiryType, &expiryDays, &expiryAt, &created, &deadline, &now, &cutUp, &cutDown, &lateUp, &lateDown, &otherUp, &otherDown, &id); err != nil {
 				rows.Close()
 				return nil, errAccounts
 			}
@@ -175,6 +177,7 @@ func loadAccounts(ctx context.Context, q Querier) ([]Account, error) {
 				rows.Close()
 				return nil, err
 			}
+			account.Limit.Deadline = users.EnforcementDeadline(expiryType, deadline, account.Limit.Deadline)
 			out = append(out, account)
 			cursor = id
 			page++
