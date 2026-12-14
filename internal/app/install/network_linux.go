@@ -17,11 +17,11 @@ import (
 	"time"
 
 	"apadana.local/apadana/internal/agent/wireguardexec"
+	"apadana.local/apadana/internal/platform/bootidentity"
 	"apadana.local/apadana/internal/platform/journal"
 	"apadana.local/apadana/internal/platform/nftmeta"
 	"apadana.local/apadana/internal/platform/wgnative"
 	"apadana.local/apadana/internal/platform/wgpolicykernel"
-	"golang.org/x/sys/unix"
 )
 
 func ownedNetworkConfig(s *installState) (networkDisk, error) {
@@ -67,22 +67,15 @@ func readSmall(path string, max int64) ([]byte, error) {
 	}
 	return b, nil
 }
+
+var ErrBootIdentity = errors.New("kernel boot identity unavailable")
+
 func currentBoot() (string, error) {
-	fd, e := unix.Open("/proc/sys/kernel/random/boot_id", unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	if e != nil {
-		return "", ErrDependency
+	id, err := bootidentity.Current()
+	if err != nil {
+		return "", ErrBootIdentity
 	}
-	f := os.NewFile(uintptr(fd), "install boot identity")
-	defer f.Close()
-	var fs unix.Statfs_t
-	if unix.Fstatfs(fd, &fs) != nil || fs.Type != unix.PROC_SUPER_MAGIC {
-		return "", ErrDependency
-	}
-	b, e := io.ReadAll(io.LimitReader(f, 38))
-	if e != nil || len(b) != 37 || b[36] != '\n' || !uuid(string(b[:36])) {
-		return "", ErrDependency
-	}
-	return string(b[:36]), nil
+	return id, nil
 }
 func loadNetworkState(s *installState) (networkState, *fileIdentity, error) {
 	raw, e := privateInput(stateDirectory+"/network-state.json", 8192)

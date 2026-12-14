@@ -469,6 +469,21 @@ ON CONFLICT (node_id, protocol, session_id) DO UPDATE SET username=EXCLUDED.user
 				return err
 			}
 		}
+		if len(ids) > 0 {
+			if _, err := tx.Exec(ctx, `INSERT INTO subscription_presence(resource_id,node_id,protocol,seen_at)
+    SELECT DISTINCT u.resource_id,$1,x.p,statement_timestamp()
+    FROM unnest($2::text[],$3::text[],$4::text[],$5::timestamptz[]) AS x(p,o,n,c)
+    JOIN user_accounts u ON NOT u.deleted AND u.active
+      AND ((x.o<>'' AND u.resource_id=NULLIF(x.o,'')::uuid) OR (x.o='' AND u.username=x.n))
+      AND date_trunc('second',u.created_at) <= x.c AND x.c <= statement_timestamp()
+    JOIN user_assignments g ON g.resource_id=u.resource_id AND g.desired
+    JOIN user_locations l ON l.node_id=g.node_id AND l.id=$1 AND NOT l.is_main
+    WHERE u.policy->>(CASE x.p WHEN 'l2tp_ipsec' THEN 'l2tp' ELSE x.p END || '_enabled')='true'
+    ON CONFLICT(resource_id,node_id,protocol) DO UPDATE SET seen_at=EXCLUDED.seen_at
+    WHERE subscription_presence.seen_at < EXCLUDED.seen_at - interval '10 seconds'`, nodeID, protocols, resources, names, connected); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM remote_sessions s WHERE s.node_id=$1 AND NOT EXISTS (SELECT 1 FROM remote_live_sessions l WHERE l.node_id=s.node_id AND l.username=s.username)`, nodeID); err != nil {
 			return err
 		}

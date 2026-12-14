@@ -196,6 +196,24 @@ func existingHashes(existing []byte) map[string]string {
 	return hashes
 }
 
+func validRenderedPasswd(body []byte, logins []Login) bool {
+	for _, login := range logins {
+		row, rest, ok := bytes.Cut(body, []byte{'\n'})
+		if !ok {
+			return false
+		}
+		hash, ok := strings.CutPrefix(string(row), login.Name+":users:")
+		if !ok {
+			return false
+		}
+		if _, _, _, ok := parseCrypt(hash); !ok {
+			return false
+		}
+		body = rest
+	}
+	return len(body) == 0
+}
+
 func RenderPasswd(existing []byte, logins []Login) ([]byte, error) {
 	rememberMu.Lock()
 	defer rememberMu.Unlock()

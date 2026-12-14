@@ -195,12 +195,18 @@ func ReplaceTrust(dir string, server Leaf, logins []Login) error {
 		clearTrust(next[:])
 		return ErrInvalid
 	}
-	names := trustNames
-	modes := [4]os.FileMode{0600, 0600, 0600, 0600}
-	var previous [4][]byte
+	names := append(append([]string(nil), trustNames[:]...), "names", "serials")
+	pending := append(next[:], encodeNames(logins), encodeSerials(logins))
+	previous := make([][]byte, len(names))
+	defer clearTrust(previous, pending)
 	for i, name := range names {
-		body, readErr := os.ReadFile(filepath.Join(abs, name))
-		if readErr != nil || len(body) > 65536 {
+		if len(pending[i]) > trustSizeLimit(name) {
+			return ErrInvalid
+		}
+	}
+	for i, name := range names {
+		body, readErr := readTrustFile(filepath.Join(abs, name), trustSizeLimit(name))
+		if readErr != nil {
 			clearTrust(previous[:], next[:])
 			return ErrInvalid
 		}
@@ -208,7 +214,7 @@ func ReplaceTrust(dir string, server Leaf, logins []Login) error {
 	}
 	replaced := 0
 	for i, name := range names {
-		if err = replacePrivate(filepath.Join(abs, name), next[i], modes[i]); err != nil {
+		if err = replacePrivate(filepath.Join(abs, name), pending[i], 0600); err != nil {
 			break
 		}
 		replaced++
@@ -216,15 +222,12 @@ func ReplaceTrust(dir string, server Leaf, logins []Login) error {
 	after, readErr := os.ReadFile(confPath)
 	if replaced != len(names) || readErr != nil || !bytes.Equal(after, conf) {
 		for i := 0; i < replaced; i++ {
-			_ = replacePrivate(filepath.Join(abs, names[i]), previous[i], modes[i])
+			_ = replacePrivate(filepath.Join(abs, names[i]), previous[i], 0600)
 		}
 		clearTrust(previous[:], next[:])
 		return ErrInvalid
 	}
 	clearTrust(previous[:], next[:])
-	if err = writePrivate(filepath.Join(abs, "names"), encodeNames(logins), 0600); err != nil {
-		return ErrInvalid
-	}
 	return nil
 }
 
@@ -239,16 +242,18 @@ func SameTrust(dir string, server Leaf, logins []Login) (bool, error) {
 	}
 	defer clearTrust(expected[:])
 	for i, name := range trustNames {
-		body, readErr := os.ReadFile(filepath.Join(abs, name))
+		body, readErr := readTrustFile(filepath.Join(abs, name), trustSizeLimit(name))
 		if readErr != nil || !bytes.Equal(body, expected[i]) {
 			clear(body)
 			return false, nil
 		}
 		clear(body)
 	}
-	stored, readErr := os.ReadFile(filepath.Join(abs, "names"))
-	if readErr != nil || !bytes.Equal(stored, encodeNames(logins)) {
-		return false, nil
+	for name, encoded := range map[string][]byte{"names": encodeNames(logins), "serials": encodeSerials(logins)} {
+		stored, err := readTrustFile(filepath.Join(abs, name), trustSizeLimit(name))
+		if err != nil || !bytes.Equal(stored, encoded) {
+			return false, nil
+		}
 	}
 	return true, nil
 }
@@ -264,7 +269,7 @@ func sameCertificate(dir string, server Leaf) (bool, error) {
 	}
 	defer clearTrust(expected[:])
 	for i, name := range trustNames[:3] {
-		body, readErr := os.ReadFile(filepath.Join(abs, name))
+		body, readErr := readTrustFile(filepath.Join(abs, name), trustSizeLimit(name))
 		if readErr != nil || !bytes.Equal(body, expected[i]) {
 			clear(body)
 			return false, nil
@@ -272,6 +277,31 @@ func sameCertificate(dir string, server Leaf) (bool, error) {
 		clear(body)
 	}
 	return true, nil
+}
+
+func trustSizeLimit(name string) int {
+	switch name {
+	case "passwords":
+		return vpnpool.MaxClients * (256*4 + 96 + 36 + 4)
+	case "names", "serials":
+		return vpnpool.MaxClients * (96 + 36 + 2)
+	default:
+		return 65536
+	}
+}
+
+func readTrustFile(path string, limit int) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	body, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+	if err != nil || len(body) > limit {
+		clear(body)
+		return nil, ErrInvalid
+	}
+	return body, nil
 }
 
 var trustNames = [4]string{"ca.crt", "server.crt", "server.key", "passwords"}
@@ -685,18 +715,7 @@ func writeDoorScripts(dir string) error {
 }
 
 func replacePrivate(path string, body []byte, mode os.FileMode) error {
-	temporary := path + ".trust"
-	if err := writePrivate(temporary, body, mode); err != nil {
-		return ErrInvalid
-	}
-	if err := os.Rename(temporary, path); err != nil {
-		_ = os.Remove(path)
-		if err = os.Rename(temporary, path); err != nil {
-			_ = os.Remove(temporary)
-			return ErrInvalid
-		}
-	}
-	return os.Chmod(path, mode)
+	return writePrivate(path, body, mode)
 }
 
 func trustConfig(abs, text string) bool {

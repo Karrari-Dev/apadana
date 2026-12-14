@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"apadana.local/apadana/internal/domain/command"
+	"apadana.local/apadana/internal/platform/bootidentity"
 	"apadana.local/apadana/internal/platform/wgnative"
 	"golang.org/x/sys/unix"
 )
@@ -67,21 +68,11 @@ func RetireBootOwnership(ctx context.Context, old Config, oldBootID, currentBoot
 }
 
 func retirementBootID() (string, error) {
-	fd, e := unix.Open("/proc/sys/kernel/random/boot_id", unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	if e != nil {
+	id, err := bootidentity.Current()
+	if err != nil {
 		return "", ErrIdentity
 	}
-	f := os.NewFile(uintptr(fd), "native boot identity")
-	defer f.Close()
-	var fs unix.Statfs_t
-	if unix.Fstatfs(fd, &fs) != nil || fs.Type != unix.PROC_SUPER_MAGIC {
-		return "", ErrIdentity
-	}
-	raw, e := io.ReadAll(io.LimitReader(f, 65))
-	if e != nil || len(raw) != 37 || raw[36] != '\n' || !command.ValidID(string(raw[:36])) {
-		return "", ErrIdentity
-	}
-	return string(raw[:36]), nil
+	return id, nil
 }
 
 func retirementKernelAbsent(ctx context.Context, cfg Config, run runFunc) error {

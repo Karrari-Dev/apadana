@@ -265,7 +265,7 @@ func installExit(err error, out io.Writer) int {
 		code string
 	}{
 		{install.ErrInvalid, "invalid_private_input"}, {install.ErrDenied, "denied"},
-		{install.ErrUnsupported, "unsupported_platform"}, {install.ErrDependency, "dependency_unavailable"},
+		{install.ErrUnsupported, "unsupported_platform"}, {install.ErrBootIdentity, "network_boot_identity_unavailable"}, {install.ErrDependency, "dependency_unavailable"},
 		{install.ErrConflict, "unknown_existing_resource"}, {install.ErrDrift, "owned_resource_changed"},
 		{install.ErrStorage, "storage_unavailable"}, {install.ErrNetwork, "network_unavailable"},
 		{install.ErrPartial, "partial_requires_recovery"}, {install.ErrBusy, "operation_busy"},
