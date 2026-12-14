@@ -60,7 +60,7 @@ export function NodeJobBanner({
 
   return (
     <div
-      className="shrink-0 border-b border-border bg-card/95 px-3 py-2 sm:px-4 md:px-6"
+      className="shrink-0 px-3 pb-2 pt-1 sm:px-4 md:px-6"
       role="status"
       aria-live="polite"
     >
@@ -70,7 +70,7 @@ export function NodeJobBanner({
           const running = job.status === "running";
           const title = kindTitle(job.kind, t);
           return (
-            <div key={job.job_id} className="space-y-1.5">
+            <div key={job.job_id} className="space-y-2 rounded-xl bg-[var(--apd-neo-surface)] p-3 shadow-[var(--apd-neo-field-inset)]">
               <div className="flex min-w-0 items-start gap-2">
                 {running ? (
                   <Loader2

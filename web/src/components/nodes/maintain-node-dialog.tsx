@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { ApiError } from "@/lib/api/client";
 import { nodesApi, settingsApi } from "@/lib/api/endpoints";
 import { useI18n } from "@/components/providers/i18n-provider";
+import { NodeJobOutput } from "@/components/nodes/node-job-output";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -33,7 +34,6 @@ import type { Node, NodeProvisionStatus } from "@/types/api";
 
 const DIALOG_SHELL =
   "!flex app-dialog-max-h min-h-0 w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl top-[max(0.75rem,env(safe-area-inset-top,0px))] translate-y-0 sm:top-1/2 sm:-translate-y-1/2";
-const SCROLL_BODY = "min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-8 sm:py-6";
 const POLL_MS = 1200;
 const MAX_POLL_ERRORS = 15;
 
@@ -292,7 +292,7 @@ export function MaintainNodeDialog({
 
         {phase === "form" ? (
           <form className="flex min-h-0 flex-1 flex-col overflow-hidden" noValidate onSubmit={form.handleSubmit(onSubmit)}>
-            <div className={`${SCROLL_BODY} space-y-4`}>
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5 sm:col-span-2">
                 <Label htmlFor="maintain-ssh-host">{t("nodes.maintain.sshHost")}</Label>
@@ -371,8 +371,9 @@ export function MaintainNodeDialog({
             </div>
           </form>
         ) : (
-          <div className={`${SCROLL_BODY} space-y-4`}>
-            <div className="flex items-center gap-2 text-sm">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            <div className={userStyles.dialogBody}>
+              <div className="flex items-center gap-2 text-sm" role="status">
               {phase === "running" && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
               {phase === "success" && <CheckCircle2 className="h-4 w-4 text-success" />}
               {phase === "cancelled" && <Ban className="h-4 w-4 text-muted-foreground" />}
@@ -386,13 +387,9 @@ export function MaintainNodeDialog({
                 {phase === "failed" && (error ?? t("nodes.maintain.failed"))}
               </span>
             </div>
-            <pre
-              ref={logRef}
-              className="h-72 overflow-y-auto whitespace-pre-wrap rounded-md log-terminal p-3 font-mono text-xs"
-            >
-              {log || t("nodes.form.waitingOutput")}
-            </pre>
-            <div className="flex flex-col-reverse justify-end gap-2 sm:flex-row">
+            <NodeJobOutput outputRef={logRef} log={log} waiting={t("nodes.form.waitingOutput")} />
+            </div>
+            <div className={userStyles.dialogActions}>
               {jobId && phase === "running" ? (
                 <Button type="button" variant="ghost" onClick={() => void cancelCurrentJob(jobId)}>
                   {t("nodes.jobs.cancel")}

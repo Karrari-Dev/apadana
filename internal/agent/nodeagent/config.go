@@ -10,7 +10,7 @@ import (
 
 const (
 	configPath = "/etc/apadana/node-agent.json"
-	version    = "1.0.0"
+	version    = "1.0.1"
 )
 
 var stateDir = "/var/lib/apadana/node"

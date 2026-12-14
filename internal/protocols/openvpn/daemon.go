@@ -107,7 +107,6 @@ func WriteService(dir string, server Leaf, logins []Login, settings Settings) er
 		return ErrInvalid
 	}
 	config := serviceConfig(settings, abs, scriptPath)
-	scriptText := string(script)
 	if productOpenVPN(settings) {
 		if !strings.Contains(config, internetLines()) {
 			err = ErrInvalid
@@ -117,11 +116,9 @@ func WriteService(dir string, server Leaf, logins []Login, settings Settings) er
 		err = ErrInvalid
 		return ErrInvalid
 	}
-	for _, login := range logins {
-		if strings.Contains(config, string(login.Password)) || strings.Contains(scriptText, string(login.Password)) {
-			err = ErrInvalid
-			return ErrInvalid
-		}
+	if !canonicalManagedServerConfig(abs, config) {
+		err = ErrInvalid
+		return ErrInvalid
 	}
 	if err = write("server.conf", []byte(config), 0600); err != nil {
 		return ErrInvalid
@@ -187,11 +184,11 @@ func ReplaceTrust(dir string, server Leaf, logins []Login) error {
 	}
 	confPath := filepath.Join(abs, "server.conf")
 	conf, err := os.ReadFile(confPath)
-	if err != nil || len(conf) == 0 || len(conf) > 8192 || !utf8.Valid(conf) || !trustConfig(abs, string(conf)) || containsSecret(conf, logins) {
+	if err != nil || len(conf) == 0 || len(conf) > 8192 || !utf8.Valid(conf) || !trustConfig(abs, string(conf)) || (!canonicalManagedServerConfig(abs, string(conf)) && containsSecret(conf, logins)) {
 		return ErrInvalid
 	}
 	next, err := trustFiles(server, logins)
-	if err != nil || containsSecret(next[0], logins) || containsSecret(next[1], logins) || containsSecret(next[2], logins) {
+	if err != nil || !trustedServerMaterial(server, next) {
 		clearTrust(next[:])
 		return ErrInvalid
 	}
@@ -716,6 +713,66 @@ func writeDoorScripts(dir string) error {
 
 func replacePrivate(path string, body []byte, mode os.FileMode) error {
 	return writePrivate(path, body, mode)
+}
+
+func trustedServerMaterial(server Leaf, next [4][]byte) bool {
+	for i, cert := range []*x509.Certificate{server.CA, server.Cert} {
+		block := profileBlock(next[i])
+		if block == nil || block.Type != "CERTIFICATE" || !bytes.Equal(block.Bytes, cert.Raw) {
+			return false
+		}
+	}
+	block := profileBlock(next[2])
+	if block == nil || block.Type != "PRIVATE KEY" {
+		return false
+	}
+	defer clear(block.Bytes)
+	key, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	ec, ok := key.(*ecdsa.PrivateKey)
+	return err == nil && ok && ec.Equal(server.Key)
+}
+
+func canonicalManagedServerConfig(dir, text string) bool {
+	if !safePath(dir) || len(text) > 8192 {
+		return false
+	}
+	values := map[string]string{}
+	for _, line := range strings.Split(text, "\n") {
+		k, v, _ := strings.Cut(line, " ")
+		switch k {
+		case "local", "port", "proto", "dev", "server":
+			if _, exists := values[k]; exists {
+				return false
+			}
+			values[k] = v
+		}
+	}
+	port, err := strconv.Atoi(values["port"])
+	network, mask, ok := strings.Cut(values["server"], " ")
+	if err != nil || !ok {
+		return false
+	}
+	settings := Settings{Address: values["local"], Port: port, Device: values["dev"], Network: network, Mask: mask}
+	if !validSettings(settings) {
+		return false
+	}
+	proto := values["proto"]
+	if proto != "udp" && proto != "tcp" && proto != "tcp-server" {
+		return false
+	}
+	script := filepath.Join(dir, "auth.sh")
+	if SetTransport(serviceConfig(settings, dir, script), proto) == text {
+		return true
+	}
+	if settings.Device != "apovpn0" || settings.Network != vpnpool.Network(vpnpool.PanelOpenVPN) || settings.Mask != vpnpool.Mask(vpnpool.PanelOpenVPN) {
+		return false
+	}
+	initial := settings
+	initial.Address, initial.Port = "0.0.0.0", 41194
+	base := serviceConfig(initial, dir, script)
+	base = strings.Replace(base, "local 0.0.0.0\n", "local "+settings.Address+"\n", 1)
+	base = strings.Replace(base, "port 41194\n", "port "+strconv.Itoa(settings.Port)+"\n", 1)
+	return SetTransport(base, proto) == text
 }
 
 func trustConfig(abs, text string) bool {

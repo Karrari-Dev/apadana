@@ -662,14 +662,6 @@ func publicNodes(ids []int64) ([]int64, error) {
 	}
 	return out, nil
 }
-func configHidesPassword(config, password []byte) bool {
-	header := config
-	if cut := bytes.Index(config, []byte("<ca>\n")); cut >= 0 {
-		header = config[:cut]
-	}
-	return len(password) > 0 && !bytes.Contains(header, password)
-}
-
 func credentialPassword(plain []byte) bool {
 	if len(plain) == 0 {
 		return true

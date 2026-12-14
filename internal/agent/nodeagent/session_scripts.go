@@ -16,7 +16,6 @@ func ciscoDisconnectDone(exitOK bool, output string, listed bool) bool {
 const nodeOpenVPNAuth = `#!/bin/sh
 set -eu
 user=$(sed -n '1p' "$1")
-pass=$(sed -n '2p' "$1")
 case "$user" in
 *[!A-Za-z0-9_-]*|"") exit 1 ;;
 esac
@@ -53,7 +52,12 @@ fileother=$(sed -n '2p' "$capfile" | tr -cd 0123456789)
 filecap=${filecap:-0}
 fileother=${fileother:-0}
 fi
-verdict=$(awk -v u="$user" -v p="$pass" -v local="$local" -v have="$have" -v filecap="$filecap" -v fileother="$fileother" 'BEGIN{FS="\t"} $1==u && $2==p {cap=$3; other=$4; ok=1} END{ if(ok!=1){ print "bad"; exit 0 } if(have==1){ cap=filecap; other=fileother } if(cap>0 && local+other>=cap){ print "limit " cap+0 " " other+0; exit 0 } print "ok" }' /var/lib/apadana/node/openvpn/users) || exit 1
+verdict=$(awk -v u="$user" -v local="$local" -v have="$have" -v filecap="$filecap" -v fileother="$fileother" '
+BEGIN { FS="\t" }
+FILENAME==ARGV[1] { if(FNR==2){p=$0; encoded=p; gsub(/%/,"%25",encoded); gsub(/\t/,"%09",encoded)}; next }
+p!="" && ("x" $1)==("x" u) && ((NF==4 && ("x" $2)==("x" p)) || (NF==5 && $5=="apv2" && ("x" $2)==("x" encoded))) {cap=$3; other=$4; ok=1}
+END { if(ok!=1){print "bad";exit 0} if(have==1){cap=filecap;other=fileother} if(cap>0 && local+other>=cap){print "limit " cap+0 " " other+0;exit 0} print "ok" }
+' "$1" /var/lib/apadana/node/openvpn/users) || exit 1
 case "$verdict" in
 ok) exit 0 ;;
 limit*)

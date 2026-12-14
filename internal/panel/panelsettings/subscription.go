@@ -201,22 +201,19 @@ func (s *Store) ownerLink(path string) (string, string) {
 	if host := s.primaryHost("subscription", 0); host != "" {
 		return path, "https://" + host + ":" + strconv.Itoa(v.SubPort) + path
 	}
-	if v.UIPort == v.SubPort {
+	if v.SubAddress == "" && v.UIPort == v.SubPort {
 		if host := s.primaryHost("panel", 0); host != "" {
 			return path, "https://" + host + ":" + strconv.Itoa(v.UIPort) + path
 		}
 	}
 	host := v.SubAddress
 	if host == "" {
-		host = v.ServerAddress
-	}
-	if host == "" {
 		host = v.DetectedAddress
 	}
 	if host == "" {
 		host = "server"
 	}
-	return path, "http://" + host + ":" + strconv.Itoa(v.SubPort) + path
+	return path, (&url.URL{Scheme: "http", Host: net.JoinHostPort(host, strconv.Itoa(v.SubPort))}).String() + path
 }
 
 func (s *Store) ExportHost() string {

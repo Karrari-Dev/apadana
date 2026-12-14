@@ -75,11 +75,14 @@ func (s *Store) NodeOrigin(bootOrigin string) string {
 	if err != nil {
 		return ""
 	}
-	host := s.ExportHost()
-	if boot.Scheme == "https" {
-		host = boot.Hostname()
-	} else if tlsHost := s.primaryHost("panel", 0); tlsHost != "" {
-		return nodeendpoint.Origin("https://" + tlsHost)
+	host := boot.Hostname()
+	if boot.Scheme != "https" {
+		if tlsHost := s.primaryHost("panel", 0); tlsHost != "" {
+			return nodeendpoint.Origin("https://" + tlsHost)
+		}
+	}
+	if host == "" {
+		host = s.Read().DetectedAddress
 	}
 	return nodeendpoint.Origin(boot.Scheme + "://" + net.JoinHostPort(host, strconv.Itoa(nodeendpoint.Port)))
 }

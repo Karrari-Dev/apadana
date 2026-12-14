@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { ApiError } from "@/lib/api/client";
 import { nodesApi } from "@/lib/api/endpoints";
 import { useI18n } from "@/components/providers/i18n-provider";
+import { NodeJobOutput } from "@/components/nodes/node-job-output";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -403,12 +404,7 @@ export function RemoveNodeDialog({
                   {phase === "failed" && (error ?? t("nodes.remove.failed"))}
                 </span>
               </div>
-              <pre
-                ref={logRef}
-                className="max-h-[min(calc(var(--app-height)*0.5),20rem)] overflow-x-auto overflow-y-auto overscroll-contain whitespace-pre-wrap break-all rounded-[12px] bg-[var(--apd-neo-surface)] p-3 font-mono text-xs leading-relaxed shadow-[var(--apd-neo-field-inset)]"
-              >
-                {log || t("nodes.form.waitingOutput")}
-              </pre>
+              <NodeJobOutput outputRef={logRef} log={log} waiting={t("nodes.form.waitingOutput")} />
               </div>
               <div className={userStyles.dialogActions}>
                 {jobId && phase === "running" ? (

@@ -16,7 +16,7 @@ import (
 	"apadana.local/apadana/internal/platform/wgnative"
 )
 
-const Version = "1.0.0"
+const Version = "1.0.1"
 const maxConfigBytes = 64 << 10
 
 var (

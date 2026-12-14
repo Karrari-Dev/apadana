@@ -17,35 +17,18 @@ import (
 
 	"apadana.local/apadana/internal/domain/vpnpool"
 	"apadana.local/apadana/internal/platform/atomicfile"
+	"apadana.local/apadana/internal/protocols/openvpn"
 )
 
 const serverCommonName = "apadana-node-server"
 
 func openVPNClientFile(proto, address string, port int, caPEM, certPEM, keyPEM string) (string, error) {
-	address = strings.TrimSpace(address)
-	if address == "" || port < 1 || port > 65535 || (proto != "udp" && proto != "tcp") {
-		return "", errString("node address is empty")
+	body, err := openvpn.ManagedClientProfile(proto, strings.TrimSpace(address), port, []byte(caPEM), []byte(certPEM), []byte(keyPEM))
+	if err != nil {
+		return "", errString("node certificate or endpoint invalid")
 	}
-	if !strings.Contains(caPEM, "BEGIN CERTIFICATE") || !strings.Contains(certPEM, "BEGIN CERTIFICATE") || !strings.Contains(keyPEM, "PRIVATE KEY") {
-		return "", errString("node certificate failed")
-	}
-	exit := ""
-	if proto == "udp" {
-		exit = "explicit-exit-notify 1\n"
-	}
-	body := fmt.Sprintf("client\ndev tun\nproto %s\n%sremote %s %d\nnobind\nremote-cert-tls server\ndata-ciphers AES-256-GCM\ndata-ciphers-fallback AES-256-GCM\nauth SHA256\ntls-version-min 1.2\nauth-user-pass\ntun-mtu 1400\nmssfix 1360\nignore-unknown-option block-ipv6\nblock-ipv6\npull-filter ignore \"route-ipv6\"\npull-filter ignore \"ifconfig-ipv6\"\nverb 3\n<ca>\n%s</ca>\n<cert>\n%s</cert>\n<key>\n%s</key>\n", proto, exit, address, port, pemBlock(caPEM), pemBlock(certPEM), pemBlock(keyPEM))
-	if strings.Contains(body, "/var/lib/apadana") || strings.Contains(body, "auth-user-pass ") {
-		return "", errString("node certificate failed")
-	}
-	return body, nil
-}
-
-func pemBlock(raw string) string {
-	text := strings.TrimSpace(raw)
-	if text == "" {
-		return ""
-	}
-	return text + "\n"
+	defer clear(body)
+	return string(body), nil
 }
 
 func openVPNServerConfig(port int, proto, dir string) string {

@@ -250,7 +250,7 @@ export function NodeJobsChrome() {
           onDismiss={dismissJob}
         />
       ) : null}
-      <NodeJobLogDialog jobId={logJobId} onClose={closeLog} onCancel={cancelJob} />
+      <NodeJobLogDialog key={logJobId ?? "closed"} jobId={logJobId} onClose={closeLog} onCancel={cancelJob} />
     </>
   );
 }

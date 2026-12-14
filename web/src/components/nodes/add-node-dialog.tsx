@@ -10,6 +10,7 @@ import { ApiError } from "@/lib/api/client";
 import { CopyButton } from "@/components/enterprise/copy-button";
 import { nodesApi, settingsApi } from "@/lib/api/endpoints";
 import { useI18n } from "@/components/providers/i18n-provider";
+import { NodeJobOutput } from "@/components/nodes/node-job-output";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -829,12 +830,7 @@ export function AddNodeDialog({
                   {phase === "failed" && (error ?? t("nodes.add.failed"))}
                 </span>
               </div>
-              <pre
-                ref={logRef}
-                className="max-h-[min(calc(var(--app-height)*0.5),20rem)] overflow-y-auto overscroll-contain whitespace-pre-wrap break-all rounded-[12px] bg-[var(--apd-neo-surface)] p-3 font-mono text-xs leading-relaxed shadow-[var(--apd-neo-field-inset)]"
-              >
-                {log || t("nodes.form.waitingOutput")}
-              </pre>
+              <NodeJobOutput outputRef={logRef} log={log} waiting={t("nodes.form.waitingOutput")} />
             </div>
             <div className={userStyles.dialogActions}>
               {jobId && phase === "running" ? (

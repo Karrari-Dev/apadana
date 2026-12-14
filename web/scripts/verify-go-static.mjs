@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const output = resolve(root, "out");
+const version = readFileSync(resolve(root, "../VERSION"), "utf8").trim();
 if (!existsSync(output)) {
   if (process.env.APADANA_STATIC_UI === "1") throw new Error("Missing static output");
   process.exit(0);
@@ -25,5 +26,5 @@ function visit(directory) {
   }
 }
 visit(output);
-writeFileSync(resolve(output, "go-ui-manifest.json"), JSON.stringify({ version: "1.0.0", backend: "go", schema: 1, files: inventory }, null, 2) + "\n");
-console.log(`Verified ${inventory.length} static product assets (Go 1.0.0); no dev/review routes.`);
+writeFileSync(resolve(output, "go-ui-manifest.json"), JSON.stringify({ version, backend: "go", schema: 1, files: inventory }, null, 2) + "\n");
+console.log(`Verified ${inventory.length} static product assets (Go ${version}); no dev/review routes.`);
