@@ -18,6 +18,8 @@ import (
 	"apadana.local/apadana/internal/platform/localipc"
 )
 
+var errIncompleteLoginSet = errors.New("incomplete protocol login set")
+
 type Client struct{ state *clientState }
 type clientState struct {
 	mu          sync.Mutex
@@ -658,7 +660,12 @@ func (c *Client) EnforceL2TP(ctx context.Context, limits []L2TPLimit) ([]L2TPUsa
 }
 
 func (c *Client) ApplyOcservTrust(ctx context.Context, trust OcservTrust) error {
-	trust.Logins = keepOcservLogins(trust.Logins)
+	requested := len(trust.Logins)
+	trust.Logins = keepOcservLogins(append([]OcservLogin(nil), trust.Logins...))
+	partial := requested != len(trust.Logins)
+	if partial && len(trust.Logins) == 0 {
+		return errIncompleteLoginSet
+	}
 	if validOcservTrust(&trust) != nil {
 		return wireguardexec.ErrInvalid
 	}
@@ -672,11 +679,19 @@ func (c *Client) ApplyOcservTrust(ctx context.Context, trust OcservTrust) error 
 	if r.Receipt != nil || r.Counters != nil || len(r.Frames) != 0 || len(r.FirstUses) != 0 || len(r.EpochLosses) != 0 || len(r.Digests) != 0 || len(r.Fences) != 0 || len(r.OpenVPNSessions) != 0 || len(r.OpenVPNUsage) != 0 || len(r.OpenVPN) != 0 || len(r.Ocserv) != 0 || len(r.L2TP) != 0 || r.OpenVPNTrust != nil || r.OcservTrust != nil || r.L2TPTrust != nil {
 		return ErrProtocol
 	}
+	if partial {
+		return errIncompleteLoginSet
+	}
 	return nil
 }
 
 func (c *Client) ApplyL2TPTrust(ctx context.Context, trust L2TPTrust) error {
-	trust.Logins = keepL2TPLogins(trust.Logins)
+	requested := len(trust.Logins)
+	trust.Logins = keepL2TPLogins(append([]L2TPLogin(nil), trust.Logins...))
+	partial := requested != len(trust.Logins)
+	if partial && len(trust.Logins) == 0 {
+		return errIncompleteLoginSet
+	}
 	if validL2TPTrust(&trust) != nil {
 		return wireguardexec.ErrInvalid
 	}
@@ -690,11 +705,19 @@ func (c *Client) ApplyL2TPTrust(ctx context.Context, trust L2TPTrust) error {
 	if r.Receipt != nil || r.Counters != nil || len(r.Frames) != 0 || len(r.FirstUses) != 0 || len(r.EpochLosses) != 0 || len(r.Digests) != 0 || len(r.Fences) != 0 || len(r.OpenVPNSessions) != 0 || len(r.OpenVPNUsage) != 0 || len(r.OpenVPN) != 0 || len(r.Ocserv) != 0 || len(r.L2TP) != 0 || r.OpenVPNTrust != nil || r.OcservTrust != nil || r.L2TPTrust != nil {
 		return ErrProtocol
 	}
+	if partial {
+		return errIncompleteLoginSet
+	}
 	return nil
 }
 
 func (c *Client) ApplyOpenVPNTrust(ctx context.Context, trust OpenVPNTrust) error {
-	trust.Logins = keepOpenVPNLogins(trust.Logins)
+	requested := len(trust.Logins)
+	trust.Logins = keepOpenVPNLogins(append([]OpenVPNLogin(nil), trust.Logins...))
+	partial := requested != len(trust.Logins)
+	if partial && len(trust.Logins) == 0 {
+		return errIncompleteLoginSet
+	}
 	if validOpenVPNTrust(&trust) != nil {
 		return wireguardexec.ErrInvalid
 	}
@@ -707,6 +730,9 @@ func (c *Client) ApplyOpenVPNTrust(ctx context.Context, trust OpenVPNTrust) erro
 	}
 	if r.Receipt != nil || r.Counters != nil || len(r.Frames) != 0 || len(r.FirstUses) != 0 || len(r.EpochLosses) != 0 || len(r.Digests) != 0 || len(r.Fences) != 0 || len(r.OpenVPNSessions) != 0 || len(r.OpenVPNUsage) != 0 || len(r.OpenVPN) != 0 || len(r.L2TP) != 0 || r.OpenVPNTrust != nil || r.OcservTrust != nil || r.L2TPTrust != nil {
 		return ErrProtocol
+	}
+	if partial {
+		return errIncompleteLoginSet
 	}
 	return nil
 }

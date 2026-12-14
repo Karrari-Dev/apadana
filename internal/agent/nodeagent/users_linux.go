@@ -67,6 +67,7 @@ func syncAccountsFor(ctx context.Context, cfg Config, accounts []desiredAccount,
 	view := newKillView(ctx, reads)
 	var configs []postedConfig
 	var limits []string
+	var profileErr error
 	var passwd [][2]string
 	var chap, auth []string
 	for _, account := range accounts {
@@ -121,9 +122,10 @@ func syncAccountsFor(ctx context.Context, cfg Config, accounts []desiredAccount,
 			if publishClientFiles(address) {
 				file, err := cachedOpenVPNClient(cfg, account, address, mine)
 				if err != nil {
-					return err
+					profileErr = errString("openvpn client profile generation incomplete")
+				} else {
+					configs = append(configs, file)
 				}
-				configs = append(configs, file)
 			}
 		}
 		if cfg.selected("anyconnect") && has(account.Protocols, "anyconnect") {
@@ -194,6 +196,9 @@ func syncAccountsFor(ctx context.Context, cfg Config, accounts []desiredAccount,
 	}
 	_ = writeChanged(filepath.Join(stateDir, "limits.txt"), []byte(strings.Join(limits, "\n")+"\n"), 0644)
 	enforceWireGuardWith(ctx, newToolReads())
+	if profileErr != nil {
+		return profileErr
+	}
 	if !publishClientFiles(address) {
 		return nil
 	}

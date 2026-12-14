@@ -71,7 +71,12 @@ func TestPushGateFailuresRetry(t *testing.T) {
 		t.Fatalf("failed push not retried: %v", got)
 	}
 	delete(r.pushErr, "openvpn")
-	r.step(g, t0.Add(2*time.Second))
+	if got := r.step(g, t0.Add(2*time.Second)); len(got) != 0 {
+		t.Fatalf("retried before deadline: %v", got)
+	}
+	if got := r.step(g, t0.Add(3*time.Second)); !reflect.DeepEqual(got, []string{"openvpn"}) {
+		t.Fatalf("recovery did not retry: %v", got)
+	}
 	if got := r.step(g, t0.Add(4*time.Second)); len(got) != 0 {
 		t.Fatalf("after recovery pushed %v", got)
 	}

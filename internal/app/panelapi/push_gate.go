@@ -16,10 +16,12 @@ const (
 var pushProtocols = [...]string{"anyconnect", "l2tp", "openvpn"}
 
 type pushGate struct {
-	stampAt   time.Time
-	delivered map[string]string
-	pushedAt  map[string]time.Time
-	failed    map[string]pushFailure
+	stampAt    time.Time
+	latest     wgservice.ProtocolStamps
+	haveLatest bool
+	delivered  map[string]string
+	pushedAt   map[string]time.Time
+	failed     map[string]pushFailure
 }
 
 type pushFailure struct {
@@ -44,21 +46,21 @@ func stampFor(s wgservice.ProtocolStamps, protocol string) string {
 }
 
 func (g *pushGate) run(ctx context.Context, now time.Time, read func(context.Context) (wgservice.ProtocolStamps, error), push func(context.Context, string) error) {
-	var stamps wgservice.ProtocolStamps
-	haveStamp := false
-	if g.stampAt.IsZero() || now.Sub(g.stampAt) >= pushStampEvery || now.Before(g.stampAt) {
+	checked := g.stampAt.IsZero() || now.Sub(g.stampAt) >= pushStampEvery || now.Before(g.stampAt)
+	if checked {
 		g.stampAt = now
 		var err error
-		stamps, err = read(ctx)
-		haveStamp = err == nil
-		if !haveStamp {
+		g.latest, err = read(ctx)
+		g.haveLatest = err == nil
+		if !g.haveLatest {
 			clear(g.delivered)
 		}
 	}
+	stamps, haveStamp := g.latest, g.haveLatest
 	for _, protocol := range pushProtocols {
 		at, pushed := g.pushedAt[protocol]
 		due := !pushed || now.Sub(at) >= pushRepairEvery || now.Before(at)
-		if g.stampAt.Equal(now) {
+		if checked {
 			if !haveStamp {
 				due = true
 			} else if last, ok := g.delivered[protocol]; !ok || last != stampFor(stamps, protocol) {
