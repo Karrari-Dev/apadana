@@ -28,4 +28,9 @@ sudo bash install-apadana.sh
 
 На [странице релиза](https://github.com/Karrari-Dev/apadana/releases/tag/v1.0.0) доступны архивы для amd64 и arm64 и файл `SHA256SUMS`. Сообщая об ошибке в [GitHub Issues](https://github.com/Karrari-Dev/apadana/issues), укажите версию, ОС и шаги воспроизведения. Не публикуйте пароли, токены, закрытые ключи и адреса серверов.
 
+## Сообщество и поддержка
+
+- [Официальный канал в Telegram](https://t.me/panel_Apadana) — новости релизов и инструкции
+- [Группа поддержки в Telegram](https://t.me/ApadanaGap) — вопросы и помощь
+- 
 Лицензия: [AGPL-3.0-only](LICENSE). См. также [уведомления о сторонних компонентах](THIRD-PARTY-NOTICES).
