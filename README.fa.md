@@ -34,6 +34,11 @@ sudo bash install-apadana.sh
 
 از [صفحهٔ انتشار](https://github.com/Karrari-Dev/apadana/releases/tag/v1.0.0) بستهٔ مناسب amd64 یا arm64 و فایل `SHA256SUMS` را بگیر. توی [گزارش باگ](https://github.com/Karrari-Dev/apadana/issues) نسخه، سیستم‌عامل و مراحل بازتولید را بنویس، ولی رمز، توکن، کلید خصوصی یا IP واقعی نفرست.
 
+## انجمن و پشتیبانی
+
+- [کانال رسمی آپادانا](https://t.me/panel_Apadana) — خبر نسخه‌ها و آموزش‌ها
+- [گروه پشتیبانی آپادانا](https://t.me/ApadanaGap) — پرسش و پاسخ
+
 مجوز پروژه [AGPL-3.0-only](LICENSE) است. [اطلاعیه‌های اجزای جانبی](THIRD-PARTY-NOTICES) را هم ببین.
 
 </div>
