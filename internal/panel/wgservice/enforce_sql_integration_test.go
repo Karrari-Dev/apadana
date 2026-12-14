@@ -55,7 +55,7 @@ func (c *pageCompare) all(ctx context.Context, sql string, args []any) (string, 
 				c.t.Fatal(err)
 			}
 			for j, v := range values {
-				if j == 7 {
+				if rows.FieldDescriptions()[j].Name == "qa_sampled_now_unix" {
 					continue
 				}
 				fmt.Fprint(&out, v, "|")
@@ -72,8 +72,13 @@ func (c *pageCompare) Query(ctx context.Context, sql string, args ...any) (pgx.R
 		if !strings.Contains(sql, splitRemoteLateral) {
 			c.t.Fatalf("page query lacks the split remote sum")
 		}
-		control := strings.Replace(sql, splitRemoteLateral, orRemoteLateral, 1)
-		got, took := c.all(ctx, sql, args)
+		const sampleClock = "EXTRACT(EPOCH FROM clock_timestamp())::bigint,"
+		if strings.Count(sql, sampleClock) != 1 {
+			c.t.Fatal("page query must expose one sampling clock")
+		}
+		split := strings.Replace(sql, sampleClock, "EXTRACT(EPOCH FROM clock_timestamp())::bigint AS qa_sampled_now_unix,", 1)
+		control := strings.Replace(split, splitRemoteLateral, orRemoteLateral, 1)
+		got, took := c.all(ctx, split, args)
 		want, controlTook := c.all(ctx, control, args)
 		if got != want || got == "" {
 			c.t.Fatalf("split remote sum differs:\n%s\ncontrol:\n%s", got, want)
