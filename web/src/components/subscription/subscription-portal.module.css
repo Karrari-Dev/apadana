@@ -1,0 +1,70 @@
+.portal { block-size: auto; min-block-size: 100%; background: var(--apd-neo-surface); font-size: 14px; line-height: 1.65; }
+.portal .header { border: 0; padding: 16px 24px; }
+.headerInner { display: flex; align-items: center; justify-content: space-between; gap: 20px; inline-size: 100%; max-inline-size: 1120px; margin-inline: auto; }
+.portal [data-subscription-locale-toggle]:is(:hover, :focus-visible, :active),
+.portal [data-subscription-theme-toggle]:is(:hover, :focus-visible, :active) { color: var(--panel-icon-accent); }
+.mark { color: var(--panel-icon-accent); }
+.main { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; gap: 24px; inline-size: 100%; max-inline-size: 1168px; margin-inline: auto; padding: 20px 24px 40px; }
+.main > * { min-inline-size: 0; }
+.main > :not(.summary):not(.protocols) { grid-column: 1 / -1; }
+.summary { align-self: start; }
+.trafficSplit { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.usageQuantity { direction: ltr; unicode-bidi: isolate; }
+.portal [data-subscription-quantity] { direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
+.metricIcon { inline-size: 14px; block-size: 14px; flex-shrink: 0; color: var(--panel-icon-accent); }
+.trafficStat { min-inline-size: 0; padding: 14px 16px; border-radius: 15px; background: var(--apd-neo-surface); box-shadow: var(--apd-neo-section-inset); }
+.details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; min-inline-size: 0; padding: 18px; border-radius: 18px; background: var(--apd-neo-surface); box-shadow: var(--apd-neo-section-inset); }
+.details > div { min-inline-size: 0; }
+.details dt { font-size: 12px; }
+.protocols { display: grid; align-content: start; gap: 16px; min-inline-size: 0; }
+.protocols > h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--panel-muted); }
+.protocolCard { border: 0; }
+.protocolCard > div > div:first-child > button { min-block-size: 60px; border-radius: 16px; transition: color .18s ease; }
+.protocolCard button[data-subscription-protocol-toggle] { position: relative; isolation: isolate; padding-block: 12px; padding-inline: 16px; }
+.protocolCard button[data-subscription-protocol-toggle]::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0; transition: box-shadow .18s ease; }
+.protocolCard button[data-subscription-protocol-toggle] > * { position: relative; z-index: 1; }
+.protocolCard button[data-subscription-protocol-toggle]:focus-visible { outline-offset: -4px; border-radius: 12px; }
+.protocolBody { min-inline-size: 0; margin: 0 16px 16px; padding: 16px; border-radius: 18px; background: var(--apd-neo-surface); box-shadow: var(--apd-neo-section-inset); }
+.protocolBody > * + * { margin-block-start: 14px; }
+.credential { display: flex; align-items: center; gap: 12px; min-inline-size: 0; padding: 12px 14px; border-radius: 12px; background: var(--apd-neo-surface); box-shadow: var(--apd-neo-field-inset); }
+.fileToggle { display: flex; align-items: center; gap: 8px; inline-size: 100%; min-inline-size: 0; padding: 12px 14px; border: 0; border-radius: 12px; background: var(--apd-neo-surface); box-shadow: var(--apd-neo-field-inset); color: inherit; text-align: start; cursor: pointer; transition: box-shadow .18s ease, color .18s ease; }
+.fileToggle > span { min-inline-size: 0; flex: 1; }
+.qrCard { display: flex; flex-direction: column; align-items: center; gap: 12px; inline-size: 100%; min-inline-size: 0; max-inline-size: 100%; margin-inline: auto; padding: 18px; border: 0; border-radius: 16px; background: var(--apd-neo-surface); box-shadow: var(--apd-neo-section-inset); color: inherit; cursor: pointer; transition: box-shadow .18s ease, color .18s ease; }
+.otherPlatforms { display: flex; align-items: center; gap: 8px; inline-size: 100%; min-inline-size: 0; min-block-size: 40px; padding: 8px 14px; border: 0; border-radius: 12px; background: var(--apd-neo-surface); box-shadow: var(--apd-neo-field-inset); color: var(--panel-text); font-size: 13px; font-weight: 600; text-align: start; cursor: pointer; transition: box-shadow .18s ease, color .18s ease; }
+.otherPlatforms > span { min-inline-size: 0; flex: 1; }
+.protocolCard button[data-subscription-protocol-toggle]:not(:disabled):is(:focus-visible, :active)::before { box-shadow: var(--apd-neo-control-inset); }
+.protocolCard button[data-subscription-protocol-toggle]:not(:disabled):is(:focus-visible, :active),
+.fileToggle:focus-visible,
+.qrCard:not(:disabled):focus-visible,
+.otherPlatforms:focus-visible,
+.fileToggle:active,
+.qrCard:not(:disabled):active,
+.otherPlatforms:active { box-shadow: var(--apd-neo-control-inset); color: var(--panel-text); }
+.protocolCard button[data-subscription-protocol-toggle]:not(:disabled):is(:focus-visible, :active) { box-shadow: none; }
+.protocolCard button[data-subscription-protocol-toggle]:not(:disabled):is(:focus-visible, :active) .mark,
+.fileToggle:is(:focus-visible, :active) .mark,
+.qrCard:not(:disabled):is(:focus-visible, :active) .mark,
+.otherPlatforms:is(:focus-visible, :active) .mark { color: var(--panel-icon-accent); }
+@media (hover: hover) and (pointer: fine) {
+  .protocolCard button[data-subscription-protocol-toggle]:not(:disabled):hover::before { box-shadow: var(--apd-neo-control-inset); }
+  .protocolCard button[data-subscription-protocol-toggle]:not(:disabled):hover,
+  .fileToggle:hover,
+  .qrCard:not(:disabled):hover,
+  .otherPlatforms:hover { box-shadow: var(--apd-neo-control-inset); color: var(--panel-text); }
+  .protocolCard button[data-subscription-protocol-toggle]:not(:disabled):hover { box-shadow: none; }
+  .protocolCard button[data-subscription-protocol-toggle]:not(:disabled):hover .mark,
+  .fileToggle:hover .mark,
+  .qrCard:not(:disabled):hover .mark,
+  .otherPlatforms:hover .mark,
+  .protocolCard button[data-subscription-protocol-toggle]:not(:disabled):focus-visible .mark,
+  .fileToggle:focus-visible .mark,
+  .qrCard:not(:disabled):focus-visible .mark,
+  .otherPlatforms:focus-visible .mark,
+  .protocolCard button[data-subscription-protocol-toggle]:not(:disabled):active .mark,
+  .fileToggle:active .mark,
+  .qrCard:not(:disabled):active .mark,
+  .otherPlatforms:active .mark { color: var(--panel-icon-accent); }
+}
+.apps:empty { display: none; }
+@media (max-width: 767px) { .main { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 16px 16px 32px; } .portal .header { padding: 16px; } .headerInner { gap: 12px; } .trafficStat { padding: 14px 12px; } .details { gap: 16px; padding: 16px; } }
+@media (max-width: 420px) { .details { grid-template-columns: minmax(0, 1fr); } .protocolCard > div > div:first-child { padding: 12px; } .protocolBody { margin-inline: 12px; padding: 12px; } .fileToggle, .otherPlatforms { padding-inline: 12px; } }

@@ -1,0 +1,55 @@
+.card {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  max-block-size: min(45vh, 23rem);
+  margin-block: 4px 8px;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 0;
+  border-radius: 14px;
+  background: var(--apd-neo-surface);
+  box-shadow: var(--apd-neo-section-inset);
+}
+.trigger {
+  display: grid;
+  gap: 6px;
+  cursor: pointer;
+  list-style: none;
+}
+.trigger::-webkit-details-marker { display: none; }
+.trigger:focus-visible { outline: 2px solid var(--panel-icon-accent); outline-offset: 2px; border-radius: 4px; }
+.title, .metric {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+}
+.title { font-size: 12px; font-weight: 650; }
+.title svg { flex: 0 0 auto; color: var(--muted-foreground); }
+@media (prefers-reduced-motion: no-preference) {
+  .title svg { transition: transform 160ms ease; }
+}
+.card[open] .title svg { transform: rotate(180deg); }
+.metrics { display: grid; gap: 4px; }
+.label, .details dt { color: var(--muted-foreground); font-size: 11px; }
+.value, .details dd { display: block; min-inline-size: 0; color: var(--foreground); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.usage progress, .unlimitedTrack {
+  appearance: none;
+  display: block;
+  inline-size: 100%;
+  block-size: 4px;
+  margin-block-start: 4px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  color: var(--panel-red);
+  background: color-mix(in srgb, var(--dim) 22%, transparent);
+}
+.usage progress::-webkit-progress-bar { background: transparent; }
+.usage progress::-webkit-progress-value { border-radius: 999px; background: currentColor; }
+.usage progress::-moz-progress-bar { border-radius: 999px; background: currentColor; }
+.details { border-block-start: 1px solid var(--border); margin-block-start: 8px; padding-block-start: 7px; font-size: 11px; }
+.details dl { display: grid; gap: 6px; margin: 0; }
+.details dl > div { display: flex; align-items: baseline; justify-content: space-between; gap: 7px; }
+.details dd { margin: 0; }
+.card [data-quota-limit="true"] .value, .card [data-quota-expired="true"] dd { color: var(--destructive); }

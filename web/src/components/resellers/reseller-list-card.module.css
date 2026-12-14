@@ -1,0 +1,67 @@
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  align-items: start;
+  gap: 14px;
+}
+.card {
+  display: grid;
+  min-inline-size: 0;
+  gap: 12px;
+  padding: clamp(12px, 2.4vw, 18px);
+  border-radius: 18px;
+  background: var(--apd-neo-surface);
+  box-shadow: var(--apd-neo-user-row);
+}
+.header, .footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.header h3 {
+  flex: 1 1 8rem;
+  min-inline-size: 0;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.header > :last-child { flex: 0 0 auto; max-inline-size: 100%; }
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.metrics > div {
+  min-inline-size: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  box-shadow: var(--apd-neo-section-inset);
+}
+.card dt {
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+.card dd {
+  min-inline-size: 0;
+  margin: 3px 0 0;
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.card dd[data-expired="true"] { color: var(--destructive); }
+.card dd.note { color: var(--muted-foreground); font-size: 10px; font-weight: 400; }
+.alerts { display: flex; flex-wrap: wrap; gap: 5px; }
+.alerts > * { max-inline-size: 100%; white-space: normal; }
+.footer { padding-block-start: 9px; border-block-start: 1px solid var(--border); }
+.protocols { flex: 1 1 8rem; min-inline-size: 0; margin: 0; }
+.protocols dd { display: flex; flex-wrap: wrap; gap: 4px; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-inline-start: auto; }
+.controls > button[data-panel-icon-button] { inline-size: 36px; block-size: 36px; }
+@media (pointer: coarse) {
+  .controls > button[data-panel-icon-button] { inline-size: 44px; block-size: 44px; }
+}

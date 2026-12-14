@@ -1,0 +1,6 @@
+.segment { min-block-size: 48px; border: 0; background: var(--apd-neo-surface); box-shadow: var(--apd-neo-dialog-inset); }
+.option { min-block-size: 44px; min-inline-size: 44px; border: 0; background: transparent; }
+.selected { background: var(--apd-neo-surface); color: var(--panel-icon-accent, var(--primary)); box-shadow: var(--apd-neo-dialog-inset); }
+.option:focus-visible { outline: 2px solid var(--panel-icon-accent, var(--primary)); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .option:hover { color: var(--panel-icon-accent, var(--primary)); } }
+@media (hover: none), (pointer: coarse) { .option:active { color: var(--panel-icon-accent, var(--primary)); } }

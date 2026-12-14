@@ -1,0 +1,10 @@
+.surface {
+  min-block-size: var(--app-height);
+  background: var(--apd-neo-surface);
+}
+
+
+:global(html):has(.surface) {
+  background-color: var(--apd-neo-surface);
+  background-image: none;
+}

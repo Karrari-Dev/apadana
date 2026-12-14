@@ -1,0 +1,63 @@
+.checkbox {
+  display: inline-grid;
+  place-items: center;
+  inline-size: var(--apd-neo-checkbox-size);
+  block-size: var(--apd-neo-checkbox-size);
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--apd-neo-checkbox-radius);
+  background: transparent;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.checkbox:focus-visible {
+  outline: 2px solid var(--panel-icon-accent, var(--apd-neo-checkbox-fill));
+  outline-offset: 3px;
+}
+
+.checkbox:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: var(--apd-neo-checkbox-size);
+  block-size: var(--apd-neo-checkbox-size);
+  border: 1px solid var(--apd-neo-checkbox-edge);
+  border-radius: var(--apd-neo-checkbox-radius);
+  background: var(--apd-neo-surface);
+  color: var(--apd-neo-checkbox-ink);
+  box-shadow: var(--apd-neo-checkbox-inset);
+  pointer-events: none;
+}
+
+.mark > svg {
+  display: none;
+  inline-size: 14px;
+  block-size: 14px;
+}
+
+[data-state="checked"] > .mark,
+[data-state="indeterminate"] > .mark,
+[data-state="checked"] > span > .mark,
+[data-state="indeterminate"] > span > .mark {
+  border-color: var(--apd-neo-checkbox-fill);
+  background: var(--apd-neo-checkbox-fill);
+  box-shadow: none;
+}
+
+[data-state="checked"] > .mark [data-checkbox-check],
+[data-state="checked"] > span > .mark [data-checkbox-check],
+[data-state="indeterminate"] > .mark [data-checkbox-mixed],
+[data-state="indeterminate"] > span > .mark [data-checkbox-mixed] {
+  display: block;
+}
+
+@media (max-width: 800px), (pointer: coarse) {
+  .checkbox { inline-size: 44px; block-size: 44px; }
+}

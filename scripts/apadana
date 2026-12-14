@@ -1,0 +1,858 @@
+#!/usr/bin/env bash
+APADANA_REPO="${APADANA_REPO:-Karrari-Dev/apadana}"
+set -euo pipefail
+umask 077
+
+die() { printf 'xx %s\n' "$*" >&2; exit 1; }
+say() { printf '%s\n' "$*"; }
+
+role() {
+  if [[ -f /etc/apadana/panel-api.json ]]; then
+    printf '%s\n' panel
+  elif [[ -f /etc/apadana/node-agent.json || -f /etc/systemd/system/apadana-agent.service ]]; then
+    printf '%s\n' node
+  else
+    printf '%s\n' none
+  fi
+}
+
+panel_units() { printf '%s\n' apadana-postgresql.service apadana-network.service apadana-local-node.socket apadana-local-node.service apadana-panel.service apadana-charon.service; }
+node_units() { printf '%s\n' apadana-agent.service apadana-node-wg.service apadana-node-openvpn.service apadana-node-ocserv.service apadana-node-l2tp.service apadana-node-ipsec.service; }
+
+units() {
+  if [[ $(role) == panel ]]; then
+    panel_units
+  else
+    node_units
+  fi
+}
+
+need_root() { [[ $(id -u) == 0 ]] || die "run this as root"; }
+
+each_unit() {
+  local action=$1 unit
+  while IFS= read -r unit; do
+    if [[ -f /etc/systemd/system/$unit || -f /usr/lib/systemd/system/$unit || -f /lib/systemd/system/$unit ]]; then
+      systemctl "$action" "$unit"
+    fi
+  done < <(units)
+}
+
+cmd_start() { need_root; each_unit start; }
+cmd_stop() { need_root; each_unit stop; }
+cmd_restart() { need_root; each_unit restart; }
+
+cmd_status() {
+  local unit origin
+  while IFS= read -r unit; do
+    if systemctl cat "$unit" >/dev/null 2>&1; then
+      printf '%-32s %s\n' "$unit" "$(systemctl is-active "$unit" 2>/dev/null || true)"
+    fi
+  done < <(units)
+  if [[ $(role) == panel ]]; then
+    origin=$(python3 -c 'import json; print(json.load(open("/etc/apadana/panel-api.json"))["origin"])')
+    if curl -fsS -k -o /dev/null --max-time 8 "$origin/login/"; then
+      say "login: up"
+    else
+      say "login: down"
+    fi
+  fi
+}
+
+cmd_logs() {
+  local args=(-n 80 --no-pager) unit
+  if [[ ${1:-} == -f ]]; then
+    args=(-f)
+  fi
+  local list=()
+  while IFS= read -r unit; do
+    list+=(-u "$unit")
+  done < <(units)
+  journalctl "${list[@]}" "${args[@]}"
+}
+
+cmd_version() {
+  say "repository: ${APADANA_REPO}"
+  say "role: $(role)"
+  if [[ -x /opt/apadana/bin/apadana-panel ]]; then
+    /opt/apadana/bin/apadana-panel version || true
+  fi
+}
+
+panel_bin() {
+  if [[ -n ${APADANA_PANEL_BIN:-} ]]; then
+    printf '%s\n' "$APADANA_PANEL_BIN"
+    return
+  fi
+  printf '%s\n' /opt/apadana/bin/apadana-panel
+}
+
+need_panel() {
+  [[ -x $(panel_bin) ]] || die "the panel binary is missing"
+}
+
+cmd_backup() {
+  need_root
+  need_panel
+  "$(panel_bin)" backup --config /etc/apadana/panel-api.json
+}
+
+cmd_restore() {
+  need_root
+  need_panel
+  [[ -n ${1:-} && -f $1 ]] || die "usage: apadana restore <archive>"
+  "$(panel_bin)" restore --config /etc/apadana/panel-api.json --file "$1"
+}
+
+cmd_reset_admin() {
+  need_root
+  need_panel
+  local user=${1:-} secret=${2:-} file status
+  [[ -n $secret ]] || die "usage: apadana reset-admin [--username NAME] --password SECRET"
+  file=$(mktemp)
+  chmod 600 "$file"
+  printf '%s\n' "$secret" >"$file"
+  chown apadana:apadana "$file"
+  set +e
+  if [[ -n $user ]]; then
+    "$(panel_bin)" reset-admin --config /etc/apadana/panel-api.json --username "$user" --password-file "$file"
+  else
+    "$(panel_bin)" reset-admin --config /etc/apadana/panel-api.json --password-file "$file"
+  fi
+  status=$?
+  set -e
+  rm -f "$file"
+  return "$status"
+}
+
+ensure_node_api_firewall() {
+  local status family rules seen=0
+  if command -v ufw >/dev/null 2>&1; then
+    status=$(LC_ALL=C ufw status) || die "could not read UFW status; allow TCP 8000 for remote nodes before continuing"
+    if [[ $status == "Status: active"* ]]; then
+      ufw allow 8000/tcp || die "could not open TCP 8000 in UFW"
+      return 0
+    fi
+  fi
+  if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+    firewall-cmd --permanent --add-port=8000/tcp || die "could not persist TCP 8000 in firewalld"
+    firewall-cmd --add-port=8000/tcp || die "could not open TCP 8000 in firewalld"
+    return 0
+  fi
+  if command -v nft >/dev/null 2>&1; then
+    for family in inet ip ip6; do
+      if rules=$(nft list chain "$family" filter input 2>/dev/null); then
+        seen=1
+        if [[ $rules != *'tcp dport 8000 accept comment "apadana-node-api"'* ]]; then
+          nft insert rule "$family" filter input tcp dport 8000 accept comment '"apadana-node-api"' || die "could not open TCP 8000 in nftables"
+        fi
+      fi
+    done
+    if [[ $seen -eq 1 ]]; then
+      say "TCP 8000 opened in standard nftables input chains; persist the rule in your managed firewall configuration."
+      return 0
+    fi
+  fi
+  say "Allow TCP 8000 from remote nodes in any host or provider firewall not managed by this installer."
+}
+
+cmd_allow_node_api() {
+  need_root
+  ensure_node_api_firewall
+}
+
+cmd_port() {
+  need_root
+  need_panel
+  local port=${1:-}
+  [[ $port =~ ^[0-9]{1,5}$ ]] || die "port must be 1024-65535"
+  port=$((10#$port))
+  [[ $port -ge 1024 && $port -le 65535 ]] || die "port must be 1024-65535"
+  [[ $port -ne 8000 ]] || die "TCP 8000 is reserved for the node API; choose another panel UI port"
+  "$(panel_bin)" ui-port --config /etc/apadana/panel-api.json "$port"
+  if command -v nft >/dev/null 2>&1; then
+    nft add rule inet filter input tcp dport "$port" accept >/dev/null 2>&1 || true
+  fi
+  if systemctl cat apadana-panel.service >/dev/null 2>&1; then
+    systemctl restart apadana-panel.service
+  fi
+}
+
+cmd_ssl_disable() {
+  need_root
+  need_panel
+  local surface=${1:-all}
+  "$(panel_bin)" ssl-disable --config /etc/apadana/panel-api.json --surface "$surface"
+  if systemctl cat apadana-panel.service >/dev/null 2>&1; then
+    systemctl restart apadana-panel.service
+  fi
+}
+
+cmd_mfa_disable() {
+  need_root
+  need_panel
+  "$(panel_bin)" mfa-disable --config /etc/apadana/panel-api.json
+}
+
+cmd_domain_lock_reset() {
+  need_root
+  need_panel
+  "$(panel_bin)" domain-lock-reset --config /etc/apadana/panel-api.json
+  if systemctl cat apadana-panel.service >/dev/null 2>&1; then
+    systemctl restart apadana-panel.service
+  fi
+}
+
+cmd_info() {
+  need_root
+  need_panel
+  "$(panel_bin)" info --config /etc/apadana/panel-api.json || true
+  say "services:"
+  cmd_status || true
+}
+
+cmd_setup_link() {
+  need_root
+  need_panel
+  "$(panel_bin)" setup-link --config /etc/apadana/panel-api.json
+}
+
+strip_marked() {
+  local path=$1 begin=$2 end=$3
+  [[ -f $path ]] || return 0
+  python3 - "$path" "$begin" "$end" <<'PY'
+import pathlib, sys
+path, begin, end = sys.argv[1:]
+target = pathlib.Path(path)
+text = target.read_text(encoding="utf-8", errors="replace")
+if end == "":
+    lines = [line for line in text.splitlines() if line.strip() != begin.strip()]
+    kept = "\n".join(lines).strip("\n")
+else:
+    if begin not in text or end not in text:
+        raise SystemExit(0)
+    pre, _, rest = text.partition(begin)
+    _, _, post = rest.partition(end)
+    kept = (pre + post).strip("\n")
+if not kept:
+    target.unlink(missing_ok=True)
+else:
+    target.write_text(kept + "\n", encoding="utf-8")
+    target.chmod(0o600)
+PY
+}
+
+remove_network() {
+  local link family name
+  while read -r link; do
+    case $link in
+      apd* | apovpn0 | apocs0 | ovpifb0) ip link delete "$link" >/dev/null 2>&1 || true ;;
+    esac
+  done < <(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | cut -d@ -f1)
+  modprobe -r ifb >/dev/null 2>&1 || true
+  if command -v nft >/dev/null; then
+    while read -r _ family name; do
+      case $name in
+        apd_* | apdn_* | apadana_*) nft delete table "$family" "$name" >/dev/null 2>&1 || true ;;
+      esac
+    done < <(nft list tables 2>/dev/null)
+  fi
+}
+
+remove_accounts() {
+  local gecos
+  gecos=$(getent passwd apadana | cut -d: -f5)
+  [[ $gecos == APADANA-* ]] || return 0
+  userdel apadana >/dev/null 2>&1 || true
+  if getent group apadana >/dev/null && [[ -z $(getent group apadana | cut -d: -f4) ]]; then
+    groupdel apadana >/dev/null 2>&1 || true
+  fi
+}
+
+cmd_uninstall() {
+  local purge=0 yes=0
+  while [[ $# -gt 0 ]]; do
+    case $1 in
+      --purge) purge=1 ;;
+      --yes) yes=1 ;;
+      *) die "unknown argument: $1" ;;
+    esac
+    shift
+  done
+  need_root
+  if [[ $yes != 1 ]]; then
+    local reply
+    read -r -p "Remove Apadana from this server? Type yes: " reply
+    [[ $reply == yes ]] || die "cancelled"
+  fi
+  systemctl disable --now apadana-panel.service apadana-local-node.service apadana-local-node.socket apadana-network.service apadana-postgresql.service apadana-agent.service apadana-node-wg.service apadana-node-openvpn.service apadana-node-ocserv.service apadana-node-l2tp.service apadana-node-ipsec.service apadana-charon.service >/dev/null 2>&1 || true
+  if [[ -x /opt/apadana/bin/apadana-agent && -f /etc/apadana/node-agent.json ]]; then
+    /opt/apadana/bin/apadana-agent remove || true
+  fi
+  local unit
+  for unit in apadana-panel.service apadana-local-node.service apadana-local-node.socket apadana-network.service apadana-postgresql.service apadana-agent.service apadana-node-wg.service apadana-node-openvpn.service apadana-node-ocserv.service apadana-node-l2tp.service apadana-node-ipsec.service apadana-charon.service; do
+    rm -f "/etc/systemd/system/$unit"
+  done
+  systemctl daemon-reload || true
+  rm -f /etc/strongswan.d/charon/zz-apadana.conf /etc/strongswan.d/charon/zz-apadana-node.conf
+  strip_marked /etc/apparmor.d/local/usr.lib.ipsec.charon "/var/lib/apadana/l2tp/ipsec.secrets r," ""
+  strip_marked /etc/apparmor.d/local/usr.lib.ipsec.charon "/var/lib/apadana/node/l2tp/ipsec.secrets r," ""
+  strip_marked /etc/ppp/chap-secrets "# APADANA-L2TP-BEGIN" "# APADANA-L2TP-END"
+  rm -rf /opt/apadana /var/lib/apadana-rollback /run/apadana /run/apadana-install.lock
+  remove_network
+  if [[ $purge == 1 ]]; then
+    rm -rf /etc/apadana /var/lib/apadana /run/apadana /var/lib/apadana-rollback
+    systemctl unmask ocserv.service openvpn.service xl2tpd.service strongswan-starter.service >/dev/null 2>&1 || true
+    rm -f /usr/local/bin/apadana /usr/local/bin/apadana-node
+    remove_accounts
+  fi
+  say "Apadana was removed."
+  if [[ $purge != 1 ]]; then
+    say "Data under /etc/apadana and /var/lib/apadana was kept. Use --purge to remove it."
+  fi
+}
+
+release_arch() {
+  case $(uname -m) in
+    x86_64) printf '%s\n' amd64 ;;
+    aarch64 | arm64) printf '%s\n' arm64 ;;
+    *) return 1 ;;
+  esac
+}
+
+verify_local() {
+  local dir=$1 hash name want
+  [[ -x $dir/apadana-panel && -f $dir/release.json ]] || die "local release is incomplete"
+  if [[ -f $dir/SHA256SUMS ]]; then
+    while read -r hash name; do
+      [[ -n $hash && -n $name ]] || continue
+      want=$(sha256sum "$dir/$name")
+      [[ ${want%% *} == "$hash" ]] || die "checksum mismatch: $name"
+    done < "$dir/SHA256SUMS"
+  fi
+  python3 - "$dir" <<'PY'
+import hashlib, json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+digest = hashlib.sha256((root / "apadana-panel").read_bytes()).hexdigest()
+proof = json.loads((root / "release.json").read_text(encoding="utf-8"))
+if proof.get("sha256") != digest or proof.get("schema_version") != 1:
+    raise SystemExit("release.json does not match apadana-panel")
+PY
+}
+
+prepare_release() {
+  local dest=$1 version=${2:-} local_dir=${3:-} from_source=${4:-0}
+  mkdir -p "$dest/tree"
+  if [[ -n $local_dir ]]; then
+    verify_local "$local_dir"
+    cp -a "$local_dir/." "$dest/tree/"
+    return
+  fi
+  if [[ $from_source == 1 ]]; then
+    die "build an update with install.sh --from-source, or pass --local"
+  fi
+  local arch tag packed url checksum
+  arch=$(release_arch) || die "this CPU is not amd64 or arm64"
+  if [[ -n $version ]]; then
+    tag=$version
+  else
+    tag=$(curl -fsSL "https://api.github.com/repos/${APADANA_REPO}/releases/latest" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')
+  fi
+  packed="apadana_linux_${arch}.tar.gz"
+  url="https://github.com/${APADANA_REPO}/releases/download/${tag}"
+  curl -fL --retry 3 -o "$dest/SHA256SUMS" "$url/SHA256SUMS"
+  curl -fL --retry 3 -o "$dest/$packed" "$url/$packed"
+  checksum=$(awk -v file="$packed" '
+    $2 == file {
+      if (NF != 2 || length($1) != 64 || $1 !~ /^[0-9a-f]+$/ || ++seen != 1) exit 1
+      hash = $1
+    }
+    END { if (seen != 1) exit 1; print hash }
+  ' "$dest/SHA256SUMS") || die "SHA256SUMS needs exactly one valid entry for $packed"
+  (cd "$dest" && printf '%s  %s\n' "$checksum" "$packed" | sha256sum -c --strict -) || die "checksum mismatch: $packed"
+  mkdir -p "$dest/tree"
+  tar -xzf "$dest/$packed" -C "$dest/tree"
+}
+
+panel_health_target() {
+  python3 - "$1" <<'PYHEALTH'
+import ipaddress, json, pathlib, sys, urllib.parse
+try:
+    config = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+    origin = urllib.parse.urlsplit(config["origin"])
+    bind = ipaddress.ip_address(config["listen_address"].rsplit(":", 1)[0].strip("[]"))
+    target = "[::1]" if bind.version == 6 else "127.0.0.1"
+    if origin.scheme == "http":
+        print(f"http://{target}:8000/api/v1/agent/enroll")
+    elif origin.scheme == "https":
+        host = origin.hostname
+        cert = config["tls_certificate_file"]
+        if not host or any(c in host + cert for c in "\r\n\x00") or not pathlib.Path(cert).is_absolute():
+            raise ValueError()
+        if ":" in host:
+            host = f"[{ipaddress.IPv6Address(host)}]"
+        print("--connect-to", f"{host}:8000:{target}:8000", "--cacert", cert,
+              f"https://{host}:8000/api/v1/agent/enroll", sep="\n")
+    else:
+        raise ValueError()
+except (OSError, KeyError, TypeError, ValueError):
+    sys.exit(1)
+PYHEALTH
+}
+
+health() {
+  if [[ $(role) == panel ]]; then
+    local target response
+    local args
+    target=$(panel_health_target "${1:-/etc/apadana/panel-api.json}") || return 1
+    mapfile -t args <<<"$target"
+    for _ in $(seq 1 30); do
+      if systemctl is-active --quiet apadana-panel.service &&
+        response=$(curl --disable --silent --noproxy '*' --proto '=http,https' --max-time 5 --max-filesize 1024 --write-out '\n%{http_code}' "${args[@]}" 2>/dev/null) &&
+        [[ $response == '{"detail":"method not allowed"}'$'\n\n405' ]]; then
+        return 0
+      fi
+      sleep 2
+    done
+    return 1
+  else
+    systemctl is-active --quiet apadana-agent.service
+  fi
+}
+
+place_binary() {
+  install -m 0755 "$1" "$2.new" && mv -f "$2.new" "$2"
+}
+
+swap_binaries() {
+  local dir=$1 only=${2:-}
+  install -d -m 0755 /opt/apadana/bin
+  if [[ -z $only && -f $dir/apadana-panel ]]; then
+    place_binary "$dir/apadana-panel" /opt/apadana/bin/apadana-panel || return 1
+  fi
+  if [[ -f $dir/apadana-agent ]]; then
+    place_binary "$dir/apadana-agent" /opt/apadana/bin/apadana-agent || return 1
+  fi
+  if [[ -f $dir/apadana ]]; then
+    place_binary "$dir/apadana" /usr/local/bin/apadana || return 1
+  fi
+}
+
+save_current() {
+  local dest=$1
+  mkdir -p "$dest"
+  if [[ -x /opt/apadana/bin/apadana-panel ]]; then
+    install -m 0755 /opt/apadana/bin/apadana-panel "$dest/apadana-panel"
+  fi
+  if [[ -x /opt/apadana/bin/apadana-agent ]]; then
+    install -m 0755 /opt/apadana/bin/apadana-agent "$dest/apadana-agent"
+  fi
+  if [[ -f /var/lib/apadana/install/ownership.json ]]; then
+    python3 - "$dest/release.json" <<'PY'
+import base64, json, pathlib, sys
+raw = json.loads(pathlib.Path("/var/lib/apadana/install/ownership.json").read_text(encoding="utf-8"))
+body = json.loads(base64.b64decode(raw["body"]))
+pathlib.Path(sys.argv[1]).write_text(json.dumps(body["release"]) + "\n", encoding="utf-8")
+PY
+    chmod 0600 "$dest/release.json"
+  fi
+}
+
+panel_upgrade() {
+  local binary=$1 proof=$2
+  local revision current request rc=0
+  revision=$(python3 - <<'PY'
+import base64, json, pathlib
+raw = json.loads(pathlib.Path("/var/lib/apadana/install/ownership.json").read_text(encoding="utf-8"))
+print(json.loads(base64.b64decode(raw["body"]))["revision"])
+PY
+)
+  current=$(current_panel_sha)
+  request=$(mktemp /root/apadana-upgrade.XXXXXXXX.json)
+  chmod 0600 "$request"
+  python3 - "$request" "$revision" "$current" "$proof" <<'PY'
+import json, pathlib, sys
+path, revision, current, proof = sys.argv[1:]
+body = {
+    "operation_id": open("/proc/sys/kernel/random/uuid", encoding="utf-8").read().strip(),
+    "expected_receipt_revision": int(revision),
+    "expected_current_sha256": current,
+    "release_proof_file": proof,
+}
+pathlib.Path(path).write_text(json.dumps(body) + "\n", encoding="utf-8")
+PY
+  chmod 0600 "$proof"
+  cmd_stop || true
+  "$binary" install-refresh --request "$request" || rc=$?
+  rm -f "$request"
+  [[ $rc -eq 0 ]] || return 1
+  panel_units_publish || return 3
+  PANEL_MIGRATION_STARTED=1
+  panel_migrate || return 3
+}
+
+panel_units_publish() {
+  /opt/apadana/bin/apadana-panel install-publish-units || return 1
+  systemctl daemon-reload
+}
+
+panel_migrate() {
+  local try
+  systemctl start apadana-postgresql.service || return 1
+  for try in 1 2 3 4 5 6 7 8 9; do
+    /opt/apadana/bin/apadana-panel install-migrate 2>/dev/null && return 0
+    sleep "$try"
+  done
+  /opt/apadana/bin/apadana-panel install-migrate
+}
+
+PREIMAGE=''
+PREIMAGE_TARGETS=()
+
+pg_tool() {
+  local dir
+  dir=$(sed -n 's|^ExecStart=\([^ ]*\)/postgres .*|\1|p' /etc/systemd/system/apadana-postgresql.service 2>/dev/null | head -n 1)
+  [[ -n $dir && -x $dir/$1 ]] || return 1
+  printf '%s\n' "$dir/$1"
+}
+
+preimage_take() {
+  local dir target n=0 dump
+  PREIMAGE_TARGETS=(/opt/apadana/bin/apadana-panel /opt/apadana/bin/apadana-agent /usr/local/bin/apadana /var/lib/apadana/install)
+  for target in /etc/systemd/system/apadana-*.service /etc/systemd/system/apadana-*.socket; do
+    [[ -e $target ]] && PREIMAGE_TARGETS+=("$target")
+  done
+  dir=$(mktemp -d /root/apadana-pre-update.XXXXXXXX) || return 1
+  chmod 0700 "$dir"
+  : > "$dir/files"
+  for target in "${PREIMAGE_TARGETS[@]}"; do
+    if [[ -e $target || -L $target ]]; then
+      tar --acls --xattrs --numeric-owner -cpf "$dir/file-$n.tar" -C "$(dirname "$target")" -- "$(basename "$target")" || { rm -rf "$dir"; return 1; }
+      printf '%s\t%s\n' "$target" "file-$n.tar" >> "$dir/files"
+    else
+      printf '%s\t\n' "$target" >> "$dir/files"
+    fi
+    n=$((n + 1))
+  done
+  dump=$(pg_tool pg_dump) || { rm -rf "$dir"; return 1; }
+  systemctl start apadana-postgresql.service || { rm -rf "$dir"; return 1; }
+  if ! (set -o pipefail; runuser -u postgres -- "$dump" -h /run/apadana/postgresql -U postgres -d apadana --no-owner | gzip > "$dir/database.sql.gz"); then
+    rm -rf "$dir"
+    return 1
+  fi
+  chmod 0600 "$dir/database.sql.gz"
+  PREIMAGE=$dir
+}
+
+preimage_restore() {
+  local migrated=$1 psql target archive
+  if [[ $migrated -eq 1 ]]; then
+    psql=$(pg_tool psql) || return 1
+    systemctl start apadana-postgresql.service || return 1
+    (set -o pipefail; export PGOPTIONS='-c client_min_messages=warning'; { printf 'DROP SCHEMA IF EXISTS public CASCADE;\nCREATE SCHEMA public;\n'; gzip -dc "$PREIMAGE/database.sql.gz"; } | runuser -u postgres -- "$psql" -h /run/apadana/postgresql -U postgres -d apadana -v ON_ERROR_STOP=1 -1 -q >/dev/null) || return 1
+  fi
+  while IFS=$'\t' read -r target archive; do
+    rm -rf -- "$target" || return 1
+    if [[ -n $archive ]]; then
+      tar --acls --xattrs --numeric-owner -xpf "$PREIMAGE/$archive" -C "$(dirname "$target")" || return 1
+    fi
+  done < <(tac "$PREIMAGE/files")
+  for target in /etc/systemd/system/apadana-*.service /etc/systemd/system/apadana-*.socket; do
+    [[ -e $target ]] || continue
+    cut -f1 "$PREIMAGE/files" | grep -qxF -- "$target" || rm -f -- "$target" || return 1
+  done
+}
+
+panel_rollback() {
+  local migrated=$1
+  cmd_stop || true
+  if preimage_restore "$migrated" && systemctl daemon-reload && cmd_start && health; then
+    rm -rf "$PREIMAGE"
+    PREIMAGE=''
+    die "update failed. The previous version was restored and answers"
+  fi
+  die "update rollback was not confirmed; recovery files: $PREIMAGE"
+}
+
+current_panel_sha() {
+  python3 - <<'PY'
+import base64, json, pathlib
+raw = json.loads(pathlib.Path("/var/lib/apadana/install/ownership.json").read_text(encoding="utf-8"))
+print(json.loads(base64.b64decode(raw["body"]))["release"]["sha256"])
+PY
+}
+
+cmd_update() {
+  local version='' local_dir='' from_source=0
+  while [[ $# -gt 0 ]]; do
+    case $1 in
+      --version) version=${2:?}; shift ;;
+      --local) local_dir=${2:?}; shift ;;
+      --from-source) from_source=1 ;;
+      *) die "unknown argument: $1" ;;
+    esac
+    shift
+  done
+  need_root
+  [[ $(role) != none ]] || die "Apadana is not installed"
+  local previous
+  UPDATE_WORK=$(mktemp -d /root/apadana-update.XXXXXXXX)
+  trap 'rm -rf "$UPDATE_WORK" ${APADANA_UPDATE_TREE:+"$APADANA_UPDATE_TREE"}' EXIT
+  chmod 0700 "$UPDATE_WORK"
+  previous=/var/lib/apadana-rollback
+  rm -rf "$previous"
+  save_current "$previous"
+  prepare_release "$UPDATE_WORK" "$version" "$local_dir" "$from_source"
+  if [[ -z ${APADANA_UPDATE_TREE:-} && -f $UPDATE_WORK/tree/apadana ]] && ! cmp -s "$UPDATE_WORK/tree/apadana" "${BASH_SOURCE[0]}"; then
+    trap - EXIT
+    APADANA_UPDATE_TREE=$UPDATE_WORK exec bash "$UPDATE_WORK/tree/apadana" update --local "$UPDATE_WORK/tree"
+  fi
+  if [[ $(role) == panel ]]; then ensure_node_api_firewall; fi
+  if [[ $(role) == panel && -f /var/lib/apadana/install/ownership.json ]]; then
+    local next_sha
+    next_sha=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["sha256"])' "$UPDATE_WORK/tree/release.json")
+    if [[ $next_sha == "$(current_panel_sha)" ]]; then
+      swap_binaries "$UPDATE_WORK/tree" agent
+      cmd_stop || true
+      panel_units_publish || { cmd_start || true; die "service files could not be updated. Run the update again"; }
+      panel_migrate || { cmd_start || true; die "database update failed. Run the update again"; }
+      cmd_start || true
+      say "Apadana is already on this version."
+      return 0
+    fi
+    install -o root -g root -m 0755 "$UPDATE_WORK/tree/apadana-panel" "$UPDATE_WORK/apadana-panel"
+    install -m 0600 "$UPDATE_WORK/tree/release.json" "$UPDATE_WORK/release.json"
+    local upgraded=0
+    PANEL_MIGRATION_STARTED=0
+    preimage_take || die "the update snapshot could not be taken. Nothing was changed"
+    panel_upgrade "$UPDATE_WORK/apadana-panel" "$UPDATE_WORK/release.json" || upgraded=$?
+    [[ $upgraded -eq 0 ]] || panel_rollback "$PANEL_MIGRATION_STARTED"
+    swap_binaries "$UPDATE_WORK/tree" agent || panel_rollback 1
+    cmd_start || true
+    health || panel_rollback 1
+    rm -rf "$PREIMAGE"
+    PREIMAGE=''
+  else
+    swap_binaries "$UPDATE_WORK/tree" || { swap_binaries "$previous"; die "the new files could not be placed. The running version was kept"; }
+    cmd_restart || true
+  fi
+  if ! health; then
+    if [[ $(role) == panel ]]; then
+      die "the new version is installed but the panel did not answer. Run: apadana status and apadana logs"
+    fi
+    swap_binaries "$previous"
+    cmd_restart || true
+    die "the new version failed its health check and was rolled back"
+  fi
+  say "Update finished."
+}
+
+usage() {
+  cat <<EOF
+apadana start
+apadana stop
+apadana restart
+apadana status
+apadana logs [-f]
+apadana update [--version vX | --local DIR]
+apadana uninstall [--purge] [--yes]
+apadana backup
+apadana restore <archive>
+apadana reset-admin [--username NAME] --password SECRET
+apadana port <1024-65535>
+apadana ssl-disable [panel|subscription|reseller|all]
+apadana domain-lock-reset
+apadana mfa-disable
+apadana info
+apadana setup-link
+apadana version
+apadana help
+EOF
+}
+
+confirm_action() {
+  local prompt=$1 reply
+  printf '%s [yes]: ' "$prompt"
+  read -r reply || return 1
+  [[ $reply == yes ]]
+}
+
+menu_run() {
+  set +e
+  "$@"
+  local code=$?
+  set -e
+  return "$code"
+}
+
+draw_menu() {
+  local state=OFFLINE
+  if [[ $(role) == panel ]] && systemctl is-active apadana-panel.service >/dev/null 2>&1; then
+    state=ONLINE
+  fi
+  printf '%s\n' '     APADANA'
+  printf '  SERVER CONTROL\n'
+  printf '  status: %s\n' "$state"
+  if [[ -x $(panel_bin) ]]; then
+    "$(panel_bin)" version 2>/dev/null || true
+  fi
+  printf '%s\n' \
+    '  [1]  Restart panel services' \
+    '  [2]  Reset admin username and password' \
+    '  [3]  Change panel public port' \
+    '  [4]  Update' \
+    '  [5]  Uninstall' \
+    '  [6]  Show panel info' \
+    '  [7]  Turn off HTTPS / domain lock' \
+    '  [8]  Reset admin domain login lock' \
+    '  [9]  Disable admin two-factor' \
+    '  [10] Backup' \
+    '  [11] Restore' \
+    '  [12] Setup link' \
+    '  [13] Logs' \
+    '  [0]  Exit'
+}
+
+menu_choice() {
+  local choice=$1
+  case $choice in
+    1) menu_run cmd_restart ;;
+    2)
+      local user secret
+      printf 'New username, or empty to keep the current name: '
+      read -r user || return 0
+      printf 'New password: '
+      read -r -s secret || return 0
+      printf '\n'
+      local again
+      printf 'Repeat password: '
+      read -r -s again || return 0
+      printf '\n'
+      if [[ -z "$secret" || "$secret" != "$again" ]]; then
+        printf 'Passwords do not match.\n'
+        return 0
+      fi
+      menu_run cmd_reset_admin "$user" "$secret"
+      ;;
+    3)
+      local port
+      printf 'New panel port (1024-65535): '
+      read -r port || return 0
+      menu_run cmd_port "$port"
+      ;;
+    4) menu_run cmd_update ;;
+    5)
+      if confirm_action 'Uninstall Apadana? Type yes'; then
+        menu_run cmd_uninstall --yes
+      fi
+      ;;
+    6) menu_run cmd_info ;;
+    7)
+      local reply
+      printf 'Turn off HTTPS for panel, subscription, and resellers? Type YES: '
+      read -r reply || return 0
+      if [[ $reply == YES ]]; then
+        menu_run cmd_ssl_disable all
+      fi
+      ;;
+    8)
+      if confirm_action 'Reset the admin domain login lock? Type yes'; then
+        menu_run cmd_domain_lock_reset
+      fi
+      ;;
+    9)
+      if confirm_action 'Disable admin two-factor? Type yes'; then
+        menu_run cmd_mfa_disable
+      fi
+      ;;
+    10) menu_run cmd_backup ;;
+    11)
+      local archive
+      printf 'Archive path: '
+      read -r archive || return 0
+      if confirm_action 'Restore this archive? Type yes'; then
+        menu_run cmd_restore "$archive"
+      fi
+      ;;
+    12) menu_run cmd_setup_link ;;
+    13) menu_run cmd_logs ;;
+    0)
+      printf 'Goodbye.\n'
+      return 0
+      ;;
+    *)
+      printf 'Unknown option.\n'
+      return 0
+      ;;
+  esac
+}
+
+run_menu() {
+  local choice
+  while true; do
+    draw_menu
+    printf 'Select: '
+    if ! read -r choice; then
+      printf 'Goodbye.\n'
+      return 0
+    fi
+    if [[ $choice == 0 ]]; then
+      menu_choice 0
+      return 0
+    fi
+    menu_choice "$choice" || true
+    printf 'Press Enter to return.\n'
+    read -r _ || return 0
+  done
+}
+
+main() {
+  if [[ $# -eq 0 ]]; then
+    if [[ -t 0 ]]; then
+      need_root
+      run_menu
+      return
+    fi
+    usage
+    return
+  fi
+  local cmd=$1
+  shift
+  case $cmd in
+    help|-h|--help) usage ;;
+    start) cmd_start ;;
+    stop) cmd_stop ;;
+    restart) cmd_restart ;;
+    status) cmd_status ;;
+    logs) cmd_logs "$@" ;;
+    update) cmd_update "$@" ;;
+    uninstall) cmd_uninstall "$@" ;;
+    backup) cmd_backup ;;
+    restore) cmd_restore "$@" ;;
+    reset-admin)
+      local user='' secret=''
+      while [[ $# -gt 0 ]]; do
+        case $1 in
+          --username) user=${2:?}; shift ;;
+          --password) secret=${2:?}; shift ;;
+          *) die "usage: apadana reset-admin [--username NAME] --password SECRET" ;;
+        esac
+        shift
+      done
+      cmd_reset_admin "$user" "$secret"
+      ;;
+    port) cmd_port "${1:-}" ;;
+    allow-node-api) cmd_allow_node_api ;;
+    ssl-disable) cmd_ssl_disable "${1:-all}" ;;
+    domain-lock-reset) cmd_domain_lock_reset ;;
+    mfa-disable) cmd_mfa_disable ;;
+    info) cmd_info ;;
+    setup-link) cmd_setup_link ;;
+    version) cmd_version ;;
+    *) usage; exit 2 ;;
+  esac
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  main "$@"
+fi

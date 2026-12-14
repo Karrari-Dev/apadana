@@ -1,0 +1,107 @@
+.page { container: sessions / inline-size; display: flex; flex-direction: column; gap: 24px; min-inline-size: 0; }
+.content { padding: 22px; min-inline-size: 0; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-block-end: 20px; }
+.search { position: relative; flex: 1 1 240px; min-inline-size: 0; max-inline-size: 420px; }
+.search > svg { z-index: 1; pointer-events: none; }
+.search input { block-size: 44px; }
+.pageActions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-inline-start: auto; }
+.pageActions > button { min-block-size: 44px; min-inline-size: 44px; }
+.pageActions .viewButton:focus-visible { outline: 2px solid var(--panel-icon-accent); outline-offset: 3px; }
+.tableRegion { min-inline-size: 0; max-inline-size: 100%; }
+.table { inline-size: 100%; border-collapse: separate; border-spacing: 0 12px; table-layout: fixed; font-size: 12px; }
+.table th { padding: 0 12px 4px; color: var(--muted-foreground); text-align: start; font-size: 10px; font-weight: 500; white-space: nowrap; }
+.table th:first-child { inline-size: 18%; }
+.table th:nth-child(2) { inline-size: 14%; }
+.table th:nth-child(3) { inline-size: 9%; }
+.table th:nth-child(4) { inline-size: 11%; }
+.table th:nth-child(5), .table th:nth-child(6) { inline-size: 8%; }
+.table th:nth-child(7) { inline-size: 16%; }
+.table th:nth-child(8) { inline-size: 16%; }
+.row { border-radius: 15px; background: var(--apd-neo-surface); box-shadow: var(--apd-neo-user-row); }
+.table .row { border: 0; }
+.table .row:is(:hover, :active) { background: var(--apd-neo-surface); }
+.table .row:is(:hover, :active) > td { background: transparent; }
+.row > td { min-inline-size: 0; padding: 18px 12px; vertical-align: middle; overflow-wrap: anywhere; }
+.row > td:first-child { border-start-start-radius: 15px; border-end-start-radius: 15px; }
+.row > td:last-child { border-start-end-radius: 15px; border-end-end-radius: 15px; }
+.connectionDetails { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; color: var(--muted-foreground); font-size: 10px; }
+.connectionDetails > bdi, .lastSeen { flex-basis: 100%; }
+.status { display: inline-flex; align-items: center; gap: 5px; color: var(--muted-foreground); }
+.status::before { content: ""; inline-size: 6px; block-size: 6px; border-radius: 50%; background: currentColor; flex: 0 0 auto; }
+.status[data-active="true"] { color: var(--success); }
+.user { font-weight: 600; }
+.node, .ip, .down, .up { color: var(--muted-foreground); font-size: 11px; }
+.down, .up { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ip { font-family: ui-monospace, monospace; }
+.protocol :global(.protocol-badge) { font-size: 10px; padding: 3px 6px; }
+.actions { text-align: end; }
+.disconnect { min-block-size: 40px; font-size: 11px; white-space: nowrap; }
+.mobileLabel { display: none; }
+.tableRegion[data-view="table"] { overflow-x: auto; }
+.tableRegion[data-view="table"] .table { min-inline-size: max-content; table-layout: auto; }
+.tableRegion[data-view="table"] .table th { inline-size: auto; padding-inline: 8px; }
+.tableRegion[data-view="table"] .row > td { padding-inline: 8px; }
+.tableRegion[data-view="table"] .row > td, .tableRegion[data-view="table"] .row > td * { white-space: nowrap; overflow-wrap: normal; }
+.tableRegion[data-view="table"] .connectionDetails { flex-wrap: nowrap; }
+.tableRegion[data-view="table"] .connectionDetails > bdi, .tableRegion[data-view="table"] .lastSeen { flex-basis: auto; }
+.tableRegion[data-view="grid"] .table, .tableRegion[data-view="grid"] .table tbody { display: block; min-inline-size: 0; }
+.tableRegion[data-view="grid"] .table thead { position: absolute; inline-size: 1px; block-size: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tableRegion[data-view="grid"] .table tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 16px; }
+.tableRegion[data-view="grid"] .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "user protocol" "connected connected" "node ip" "down up" "actions actions"; align-content: start; gap: 16px 18px; padding: 20px; }
+.tableRegion[data-view="grid"] .row > td { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 0; text-align: start; }
+.tableRegion[data-view="grid"] .mobileLabel { display: block; color: var(--muted-foreground); font-size: 10px; font-weight: 400; line-height: 1.5; }
+.tableRegion[data-view="grid"] .user { grid-area: user; font-size: 14px; }
+.tableRegion[data-view="grid"] .protocol { grid-area: protocol; }
+.tableRegion[data-view="grid"] .connected { grid-area: connected; }
+.tableRegion[data-view="grid"] .connectionDetails { inline-size: 100%; box-sizing: border-box; padding: 12px 14px; border-radius: 12px; background: var(--apd-neo-surface); box-shadow: var(--apd-neo-field-inset); font-size: 11px; line-height: 1.7; }
+.tableRegion[data-view="grid"] .node { grid-area: node; }
+.tableRegion[data-view="grid"] .ip { grid-area: ip; }
+.tableRegion[data-view="grid"] .down { grid-area: down; }
+.tableRegion[data-view="grid"] .up { grid-area: up; }
+.tableRegion[data-view="grid"] .down > bdi, .tableRegion[data-view="grid"] .up > bdi { font-size: 15px; color: var(--foreground); font-weight: 500; }
+.tableRegion[data-view="grid"] .actions { grid-area: actions; padding-block-start: 14px; border-block-start: 1px solid var(--border); }
+.tableRegion[data-view="grid"] .disconnect { inline-size: 100%; }
+.pagination { display: flex; gap: 12px; margin-block-start: 16px; padding-block-start: 20px; border-block-start: 1px solid var(--border); }
+.pagination button { min-block-size: 44px; min-inline-size: 44px; }
+.pagination > div { flex-wrap: wrap; gap: 8px; overflow: visible; }
+.pagination > div > div { min-inline-size: 0; flex-wrap: wrap; gap: 8px; }
+.pagination > div > span { direction: ltr; unicode-bidi: isolate; }
+@container sessions (max-width: 1000px) {
+  .content { padding: 20px; }
+  .content .disconnect { min-block-size: 44px; min-inline-size: 44px; }
+  :where(.tableRegion[data-view="grid"]) .table, :where(.tableRegion[data-view="grid"]) .table tbody { display: block; min-inline-size: 0; }
+  :where(.tableRegion[data-view="grid"]) .table thead { position: absolute; inline-size: 1px; block-size: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  :where(.tableRegion[data-view="grid"]) .table tbody { display: grid; gap: 16px; }
+  :where(.tableRegion[data-view="grid"]) .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "user protocol" "connected connected" "node ip" "down up" "actions actions"; gap: 18px 20px; padding: 20px; }
+  :where(.tableRegion[data-view="grid"]) .row > td { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 0; text-align: start; }
+  :where(.tableRegion[data-view="grid"]) .mobileLabel { display: block; color: var(--muted-foreground); font-size: 10px; font-weight: 400; line-height: 1.5; }
+  :where(.tableRegion[data-view="grid"]) .user { grid-area: user; font-size: 14px; }
+  :where(.tableRegion[data-view="grid"]) .protocol { grid-area: protocol; }
+  :where(.tableRegion[data-view="grid"]) .connected { grid-area: connected; padding-block: 0 !important; border-block: 0; gap: 8px !important; }
+  :where(.tableRegion[data-view="grid"]) .connectionDetails { min-inline-size: 0; inline-size: 100%; max-inline-size: 100%; box-sizing: border-box; padding: 12px 14px; border-radius: 12px; background: var(--apd-neo-surface); box-shadow: var(--apd-neo-field-inset); font-size: 11px; line-height: 1.7; }
+  :where(.tableRegion[data-view="grid"]) .connectionDetails > bdi { flex: 1 1 auto; min-inline-size: 0; max-inline-size: 100%; overflow-wrap: anywhere; }
+  :where(.tableRegion[data-view="grid"]) .lastSeen { min-inline-size: 0; max-inline-size: 100%; margin-block-start: 2px; overflow-wrap: anywhere; }
+  :where(.tableRegion[data-view="grid"]) .node { grid-area: node; }
+  :where(.tableRegion[data-view="grid"]) .ip { grid-area: ip; }
+  :where(.tableRegion[data-view="grid"]) .down { grid-area: down; }
+  :where(.tableRegion[data-view="grid"]) .up { grid-area: up; }
+  :where(.tableRegion[data-view="grid"]) .down > bdi, :where(.tableRegion[data-view="grid"]) .up > bdi { font-size: 15px; color: var(--foreground); font-weight: 500; }
+  :where(.tableRegion[data-view="grid"]) .actions { grid-area: actions; padding-block-start: 14px !important; border-block-start: 1px solid var(--border); }
+  :where(.tableRegion[data-view="grid"]) .disconnect { min-block-size: 44px; inline-size: 100%; }
+}
+@container sessions (max-width: 540px) {
+  .content { padding: 16px; }
+  .toolbar { gap: 10px; }
+  .search { flex-basis: calc(100% - 60px); max-inline-size: none; }
+  .pageActions { flex-basis: 100%; margin-inline-start: 0; justify-content: space-between; }
+  .row { padding: 18px; gap: 16px 12px; }
+  .pagination { flex-direction: column; }
+}
+@media (pointer: coarse) { .disconnect { min-block-size: 44px; } }
+@media (max-width: 480px) {
+  .page { gap: 16px; }
+  .content { padding: 12px; }
+  .row, .tableRegion[data-view="grid"] .row { padding: 14px; gap: 12px; }
+  .connectionDetails { padding: 10px 12px; }
+  .down > bdi, .up > bdi { font-size: 14px; }
+}

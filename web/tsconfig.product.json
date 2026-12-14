@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "exclude": ["node_modules", "node_modules-reference", "e2e", "**/*.test.ts", "**/*.test.tsx", "dev-only", "out"]
+}

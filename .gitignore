@@ -1,0 +1,15 @@
+/.tools/
+/.private/
+/.runtime/
+/artifacts/
+/dist/
+*.exe
+.env
+.env.*
+!.env.example
+EMBED_VALUES.txt
+web/node_modules/
+web/.next/
+web/out/
+web/src/app/dev/
+*.tsbuildinfo

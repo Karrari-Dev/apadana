@@ -1,0 +1,31 @@
+.detail { display: flex; flex-direction: column; gap: 24px; min-inline-size: 0; }
+.detail > * + * { margin-block-start: 0; }
+.headerActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.headerActions > * { min-block-size: 40px; }
+.panel { min-inline-size: 0; padding: 24px; }
+.specGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.specValue { min-inline-size: 0; padding: 12px 14px; border-radius: 12px; background: var(--apd-neo-surface); box-shadow: var(--apd-neo-field-inset); font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.tableRegion { min-inline-size: 0; max-inline-size: 100%; margin-block-start: 16px; }
+.responsiveTable { inline-size: 100%; max-inline-size: 100%; border-collapse: collapse; font-size: 13px; }
+.responsiveTable th { text-align: start; white-space: nowrap; }
+.tableCell { min-inline-size: 0; padding-block: 12px; padding-inline-end: 14px; vertical-align: middle; }
+.cellValue { min-inline-size: 0; overflow-wrap: anywhere; }
+.mobileLabel { display: none; }
+.sessionAction { text-align: end; padding-inline-end: 0; }
+.disconnectButton { min-block-size: 40px; white-space: nowrap; }
+@media (max-width: 1100px) { .specGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 800px) {
+  .detail { gap: 20px; }
+  .headerActions > * { min-block-size: 44px; min-inline-size: 44px; }
+  .panel { padding: 18px 16px; }
+  .specGrid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .responsiveTable, .responsiveTable tbody { display: block; min-inline-size: 0; }
+  .responsiveTable thead { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .responsiveTable tbody { display: grid; gap: 14px; }
+  .responsiveTable tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 14px; min-inline-size: 0; padding: 18px; border: 0; border-radius: 18px; background: var(--apd-neo-surface); box-shadow: var(--apd-neo-section-inset); }
+  .tableCell { display: flex; flex-direction: column; gap: 6px; min-inline-size: 0; padding: 0; text-align: start; }
+  .mobileLabel { display: block; color: var(--muted-foreground); font-size: 11px; font-weight: 400; line-height: 1.5; }
+  .sessionAction { grid-column: 1 / -1; padding-block-start: 14px; border-block-start: 1px solid var(--border); }
+  .sessionAction .mobileLabel { display: none; }
+  .disconnectButton { inline-size: 100%; min-block-size: 44px; }
+}

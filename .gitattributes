@@ -1,0 +1,4 @@
+# Preserve exact hashes of imported UI/references and captured evidence.
+# Do not let a Windows checkout silently rewrite line endings.
+* -text
+/CODEWORK.md export-ignore

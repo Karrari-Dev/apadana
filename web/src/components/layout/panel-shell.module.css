@@ -1,0 +1,290 @@
+.root, .dialog {
+  --panel-surface: var(--apd-neo-surface);
+  --panel-shadow: var(--apd-neo-dark);
+  --panel-highlight: var(--apd-neo-light);
+  --panel-text: var(--neo-text-override, var(--apd-neo-ink));
+  --panel-muted: var(--neo-muted-override, var(--apd-neo-muted));
+  --panel-red: var(--neo-accent-override, var(--apd-neo-accent));
+  --panel-red-2: var(--neo-accent-2-override, var(--neo-accent-override, #b81a13));
+  --panel-on-red: var(--neo-on-accent-override, #fff);
+  --panel-icon-accent: var(--panel-red);
+  --panel-shadow-x: var(--apd-neo-direction);
+  --foreground: var(--panel-text);
+  --muted-foreground: var(--panel-muted);
+  --dim: var(--panel-muted);
+  --card: var(--panel-surface);
+  --card-foreground: var(--panel-text);
+  --field: var(--panel-surface);
+  --background: var(--panel-surface);
+  --border: color-mix(in srgb, var(--panel-shadow) 65%, transparent);
+  --accent: var(--panel-red);
+  --accent-foreground: var(--panel-on-red);
+  --primary: var(--panel-red);
+  --primary-foreground: var(--panel-on-red);
+  --ring: var(--panel-red);
+  --accent-text: var(--panel-red);
+  --panel-button-shadow: var(--apd-neo-control);
+}
+.root {
+  block-size: 100%;
+  min-block-size: 0;
+  min-inline-size: 0;
+  background: var(--panel-surface);
+  color: var(--panel-text);
+  font-family: var(--font-panel-latin), sans-serif;
+}
+:global(html.dark) .root, :global(html.dark) .dialog {
+  --panel-text: var(--neo-text-override, var(--apd-neo-ink));
+  --panel-muted: var(--neo-muted-override, var(--apd-neo-muted));
+  --panel-red: var(--neo-accent-override, var(--apd-neo-accent));
+  --panel-red-2: var(--neo-accent-2-override, var(--neo-accent-override, #941c19));
+  --panel-icon-accent: color-mix(in srgb, var(--panel-red) 70%, var(--panel-text));
+}
+:global(html[lang="fa"]) .root, :global(html[lang="fa"]) .dialog { font-family: var(--font-vazirmatn), var(--font-panel-latin), sans-serif; }
+
+:global(html):has(.root) { background: var(--apd-neo-surface); }
+
+.root .shell {
+  display: flex;
+  flex-direction: row;
+  gap: 16px;
+  padding: 8px;
+  border: 0 !important;
+  border-radius: 0;
+  background: var(--panel-surface) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.column { display: flex; flex: 1 1 0%; flex-direction: column; min-inline-size: 0; min-block-size: 0; }
+.main { padding: 16px 20px 32px; }
+.root :global(.app-header-glass) {
+  min-block-size: 88px;
+  block-size: auto;
+  padding: 16px 20px;
+  align-items: center;
+  gap: 20px;
+  border: 0;
+  background: var(--panel-surface);
+}
+.root :global(.app-page-heading) { flex: 1 1 0%; min-inline-size: 0; }
+.root :global(.app-page-heading):empty { display: none; }
+.root :global(.app-global-actions) { gap: 8px; flex-shrink: 0; max-inline-size: 100%; flex-wrap: wrap; }
+.root :global(.app-global-actions) > button { min-block-size: 44px; min-inline-size: 44px; flex-shrink: 0; }
+.root [data-overview-action], .dialog [data-overview-action] { block-size: 40px; min-inline-size: 40px; }
+.root :global(.app-page-heading) h1 { font-size: 27px; font-weight: 600; }
+.root :global(.app-header-glass) button {
+  border-radius: 13px;
+  background: var(--panel-surface);
+  box-shadow: var(--apd-neo-control);
+}
+.root :global(.app-menu-toggle):focus-visible > svg { color: var(--panel-icon-accent); }
+.root :global(.app-menu-toggle) > svg { color: var(--panel-icon-accent); }
+@media (hover: hover) and (pointer: fine) {
+  .root :global(.app-menu-toggle):hover { box-shadow: var(--apd-neo-control-inset); }
+  .root :global(.app-menu-toggle):hover > svg { color: var(--panel-icon-accent); }
+}
+.root :global(.enterprise-card) {
+  border: 0 !important;
+  border-radius: var(--apd-neo-card-radius) !important;
+  background: var(--panel-surface) !important;
+  color: var(--panel-text);
+  box-shadow: var(--apd-neo-raised) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.root :global(.surface-field:not([data-unit-segment])) {
+  border: 0 !important;
+  border-radius: 14px;
+  background: var(--panel-surface);
+  box-shadow: var(--apd-neo-inset) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.root :global(.liquid-field) { border: 0 !important; border-radius: 12px; background: var(--panel-surface) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+.root :global(.btn-liquid-primary), .root :global(.btn-liquid-secondary), .root :global(.btn-liquid-outline),
+.root :global(.btn-liquid-destructive), .dialog :global(.btn-liquid-primary), .dialog :global(.btn-liquid-secondary), .dialog :global(.btn-liquid-outline), .dialog :global(.btn-liquid-destructive) {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 0;
+  border-radius: 12px;
+  color: var(--panel-text);
+  background: var(--panel-surface);
+  box-shadow: var(--panel-button-shadow);
+  backdrop-filter: none;
+  transition: background .33s var(--apd-neo-soft-ease), color .33s ease, box-shadow .33s ease, transform .33s var(--apd-neo-soft-ease);
+}
+.root :global(.btn-liquid-primary)::before, .root :global(.btn-liquid-secondary)::before, .root :global(.btn-liquid-outline)::before,
+.root :global(.btn-liquid-destructive)::before, .dialog :global(.btn-liquid-primary)::before, .dialog :global(.btn-liquid-secondary)::before, .dialog :global(.btn-liquid-outline)::before, .dialog :global(.btn-liquid-destructive)::before { content: none; }
+.root :global(.btn-liquid-destructive), .dialog :global(.btn-liquid-destructive) { background: var(--apd-neo-primary-hover); color: var(--apd-neo-primary-ink); }
+.root :global(.btn-liquid-primary)[data-panel-primary-emphasis], .dialog :global(.btn-liquid-primary)[data-panel-primary-emphasis] {
+  background: linear-gradient(155deg, var(--panel-red), var(--panel-red-2));
+  color: var(--neo-on-accent-override, var(--apd-neo-primary-ink));
+  box-shadow: 0 7px 17px color-mix(in srgb, var(--panel-red) 35%, transparent);
+}
+.root :global(button[data-panel-selected]), .dialog :global(button[data-panel-selected]) {
+  color: var(--panel-icon-accent);
+  background: var(--panel-surface);
+  box-shadow: var(--apd-neo-menu-selection);
+}
+.root :global(.btn-liquid-primary)::after, .dialog :global(.btn-liquid-primary)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(110deg, transparent 25%, rgb(255 255 255 / 18%) 48%, transparent 70%);
+  transform: translateX(-150%);
+  pointer-events: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .root :global(.btn-liquid-primary):not(:disabled):hover, .dialog :global(.btn-liquid-primary):not(:disabled):hover {
+    color: var(--neo-on-accent-override, var(--apd-neo-primary-ink));
+    background: linear-gradient(155deg, var(--panel-red), var(--panel-red-2));
+    box-shadow: 0 7px 17px color-mix(in srgb, var(--panel-red) 35%, transparent), inset 0 1px 1px rgb(255 255 255 / 15%);
+    transform: translateY(-2px);
+  }
+  .root :global(.btn-liquid-destructive):not(:disabled):hover, .dialog :global(.btn-liquid-destructive):not(:disabled):hover {
+    background: var(--apd-neo-primary-hover);
+    color: var(--apd-neo-primary-ink);
+    box-shadow: var(--apd-neo-primary-hover-shadow);
+    transform: translateY(-2px);
+  }
+  .root :global(.btn-liquid-primary):not(:disabled):hover::after, .dialog :global(.btn-liquid-primary):not(:disabled):hover::after { animation: sweep 0.64s ease-out 1; }
+  .root :global(.btn-liquid-outline):not(:disabled):hover, .root :global(.btn-liquid-secondary):not(:disabled):hover,
+  .dialog :global(.btn-liquid-outline):not(:disabled):hover, .dialog :global(.btn-liquid-secondary):not(:disabled):hover {
+    box-shadow: var(--apd-neo-control-inset);
+  }
+}
+.root button:focus-visible, .root a:focus-visible, .dialog button:focus-visible { outline: 2px solid var(--panel-red); outline-offset: 3px; }
+.root [data-menu-trigger][data-state="open"], .dialog [data-menu-trigger][data-state="open"] { outline: 2px solid var(--panel-red); outline-offset: 3px; box-shadow: var(--apd-neo-control-inset); }
+.root [data-menu-trigger][data-state="closed"][data-menu-pointer-focus="true"], .dialog [data-menu-trigger][data-state="closed"][data-menu-pointer-focus="true"] { outline: none; }
+.root :global(.btn-liquid-primary):not(:disabled):active, .dialog :global(.btn-liquid-primary):not(:disabled):active,
+.root :global(.btn-liquid-destructive):not(:disabled):active, .dialog :global(.btn-liquid-destructive):not(:disabled):active { transform: none; box-shadow: var(--apd-neo-control-inset); }
+@media (hover: none), (pointer: coarse) {
+  .root :global(.app-menu-toggle):active { box-shadow: var(--apd-neo-control-inset); }
+  .root :global(.app-menu-toggle):active > svg { color: var(--panel-icon-accent); }
+  .root :global(.btn-liquid-primary):not(:disabled):not([data-panel-icon-button]):active,
+  .dialog :global(.btn-liquid-primary):not(:disabled):not([data-panel-icon-button]):active {
+    color: var(--neo-on-accent-override, var(--apd-neo-primary-ink));
+    background: linear-gradient(155deg, var(--panel-red), var(--panel-red-2));
+    box-shadow: 0 7px 17px color-mix(in srgb, var(--panel-red) 35%, transparent), inset 0 1px 1px rgb(255 255 255 / 15%);
+    transform: none;
+  }
+  .root :global(.btn-liquid-destructive):not(:disabled):active, .dialog :global(.btn-liquid-destructive):not(:disabled):active {
+    background: var(--apd-neo-primary-hover);
+    color: var(--apd-neo-primary-ink);
+    box-shadow: var(--apd-neo-primary-hover-shadow);
+    transform: none;
+  }
+  .root :global(.btn-liquid-outline):not(:disabled):active, .root :global(.btn-liquid-secondary):not(:disabled):active,
+  .dialog :global(.btn-liquid-outline):not(:disabled):active, .dialog :global(.btn-liquid-secondary):not(:disabled):active,
+  .root :global(.btn-liquid-ghost):not(:disabled):active, .dialog :global(.btn-liquid-ghost):not(:disabled):active { box-shadow: var(--apd-neo-control-inset); color: var(--panel-text); }
+}
+
+.root [data-panel-icon-button], .dialog [data-panel-icon-button] {
+  position: relative;
+  border: 0;
+  border-radius: 12px;
+  background: var(--panel-surface);
+  color: var(--panel-text);
+  box-shadow: var(--panel-button-shadow);
+  transform: none;
+  backdrop-filter: none;
+  transition: color .18s ease, box-shadow .18s ease;
+}
+.root [data-panel-icon-button]::before, .root [data-panel-icon-button]::after,
+.dialog [data-panel-icon-button]::before, .dialog [data-panel-icon-button]::after { content: none; }
+.root [data-panel-icon-button] > svg, .dialog [data-panel-icon-button] > svg { transition: color .18s ease; }
+.root [data-panel-icon-button]:not(:disabled):is(:focus-visible:not([data-menu-pointer-focus="true"][data-state="closed"]), :active, [data-state="open"]),
+.dialog [data-panel-icon-button]:not(:disabled):is(:focus-visible:not([data-menu-pointer-focus="true"][data-state="closed"]), :active, [data-state="open"]) { box-shadow: var(--apd-neo-control-inset); }
+.root [data-panel-icon-button]:not(:disabled):is(:focus-visible:not([data-menu-pointer-focus="true"][data-state="closed"]), :active, [data-state="open"]) > svg,
+.dialog [data-panel-icon-button]:not(:disabled):is(:focus-visible:not([data-menu-pointer-focus="true"][data-state="closed"]), :active, [data-state="open"]) > svg { color: var(--panel-icon-accent); }
+@media (hover: hover) and (pointer: fine) {
+  .root [data-panel-icon-button]:not(:disabled):hover, .dialog [data-panel-icon-button]:not(:disabled):hover { color: var(--panel-text); background: var(--panel-surface); box-shadow: var(--apd-neo-control-inset); transform: none; }
+  .root [data-panel-icon-button]:not(:disabled):hover > svg, .dialog [data-panel-icon-button]:not(:disabled):hover > svg { color: var(--panel-icon-accent); }
+}
+
+:global(html):has(.root) :global(.glass-popover) {
+  border: 0;
+  border-radius: var(--apd-neo-dialog-radius);
+  background: var(--apd-neo-surface);
+  color: var(--neo-text-override, #4a4a4a);
+  box-shadow: var(--apd-neo-dialog);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  font-family: var(--font-panel-latin), sans-serif;
+}
+:global(html.dark):has(.root) :global(.glass-popover) {
+  background: var(--apd-neo-surface);
+  color: var(--neo-text-override, #e7e8eb);
+  box-shadow: var(--apd-neo-dialog);
+}
+:global(html[lang="fa"]):has(.root) :global(.glass-popover) { font-family: var(--font-vazirmatn), var(--font-panel-latin), sans-serif; }
+:global(html):has(.root) :global(.glass-menu), :global(html.dark):has(.root) :global(.glass-menu) { --hl: transparent; --panel-icon-accent: var(--neo-accent-override, #a30601); border-radius: 16px; background: var(--apd-neo-surface); box-shadow: var(--apd-neo-popover) !important; animation: panelMenuEnter 130ms var(--apd-neo-soft-ease); }
+:global(html.dark):has(.root) :global(.glass-menu) { --panel-icon-accent: color-mix(in srgb, var(--neo-accent-override, #b82723) 70%, var(--neo-text-override, #e7e8eb)); }
+:global(html):has(.root) :global(.glass-menu :is([role="option"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"])) { border-radius: 10px; background: transparent; }
+:global(html):has(.root) :global(.glass-menu :is([role="option"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]):is([aria-selected="true"], [aria-checked="true"], [data-state="checked"], [data-highlighted], :hover, :focus, :active)) { background: var(--apd-neo-surface); color: var(--panel-icon-accent); box-shadow: var(--apd-neo-menu-selection); }
+:global(html):has(.root) :global(.glass-menu:focus-visible),
+:global(html):has(.root) :global(.glass-menu :is([role="option"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]):focus-visible) { outline: 2px solid var(--panel-icon-accent); outline-offset: -2px; }
+:global(html):has(.root) :global(.glass-menu[data-menu-plain-focus]:is(:focus, :focus-visible)),
+:global(html):has(.root) :global(.glass-menu[data-menu-plain-focus] :is([role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]):is(:focus, :focus-visible)) { outline: none; }
+:global(html):has(.root) :global(.glass-menu[data-menu-plain-focus] :is([role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]):is(:focus, :focus-visible)) { color: var(--panel-icon-accent); background: var(--apd-neo-surface); box-shadow: var(--apd-neo-menu-selection); }
+:global(html):has(.root) :global(.glass-menu [data-panel-menu-accent]) { color: var(--panel-icon-accent); }
+@keyframes panelMenuEnter { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: translateY(0); } }
+:global(html):has(.root) :global([data-dialog-overlay]) { backdrop-filter: none; -webkit-backdrop-filter: none; }
+.dialog {
+  --accent: var(--panel-red);
+  --accent-foreground: var(--panel-on-red);
+  --muted-foreground: var(--panel-muted);
+  --panel-button-shadow: var(--apd-neo-dialog-button);
+  box-shadow: var(--apd-neo-dialog) !important;
+}
+.dialog label[for] { display: block; line-height: 1.5; margin-block-end: 10px; }
+.dialog :global(.surface-field), .dialog :global(.liquid-field), .dialog input:not([type="file"]):not([type="checkbox"]):not([type="radio"]) {
+  border: 0 !important;
+  border-radius: 12px;
+  background: var(--panel-surface) !important;
+  color: var(--panel-text);
+  box-shadow: var(--apd-neo-dialog-inset) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.root :global(.liquid-field), .root textarea,
+.dialog input:not([type="file"]):not([type="checkbox"]):not([type="radio"]), .dialog textarea,
+.dialog :global([data-dropdown-select-trigger]), .dialog :global([role="combobox"]) { box-shadow: var(--apd-neo-field-inset) !important; }
+.dialog [data-panel-readonly-field] { box-shadow: var(--apd-neo-field-inset) !important; }
+.root :global(.liquid-field:not([role="combobox"]):not([data-dropdown-select-trigger])):focus, .root textarea:focus,
+.dialog input:not([type="checkbox"]):not([type="radio"]):not([role="combobox"]):not([data-dropdown-select-trigger]):focus, .dialog textarea:focus { outline: 2px solid var(--panel-red); outline-offset: 3px; box-shadow: var(--apd-neo-field-focus) !important; }
+.root :global([role="combobox"]:is([aria-expanded="true"], [data-state="open"])), .root :global([role="combobox"]:not([data-dropdown-pointer-focus="true"]):focus-visible),
+.dialog :global([role="combobox"]:is([aria-expanded="true"], [data-state="open"])), .dialog :global([role="combobox"]:not([data-dropdown-pointer-focus="true"]):focus-visible) { outline: 2px solid var(--panel-red); outline-offset: 3px; box-shadow: var(--apd-neo-field-focus) !important; }
+.root :global([data-dropdown-pointer-focus="true"][aria-expanded="false"]), .dialog :global([data-dropdown-pointer-focus="true"][aria-expanded="false"]) { outline: none; }
+@keyframes sweep { to { transform: translateX(150%); } }
+@media (max-width: 1250px) {
+  .root :global(.app-header-glass) { flex-wrap: wrap; }
+  .root :global(.app-page-heading) { order: 3; flex-basis: 100%; }
+}
+@media (max-width: 767px) {
+  .root [data-overview-action], .dialog [data-overview-action] { block-size: 44px; min-inline-size: 44px; }
+  .root .shell { gap: 0; padding: 0; }
+  .main { padding: 16px 12px 32px; }
+  .root :global(.app-header-glass) { padding: 12px; flex-wrap: wrap; gap: 16px 12px; }
+  .root :global(.app-page-heading) h1 { font-size: 24px; }
+}
+@media (pointer: coarse) { .root [data-overview-action], .dialog [data-overview-action] { block-size: 44px; min-inline-size: 44px; } }
+@media (prefers-reduced-motion: reduce) {
+  :global(html):has(.root) :global(.glass-menu) { animation: none; }
+  .root [data-panel-icon-button], .root [data-panel-icon-button] > svg,
+  .dialog [data-panel-icon-button], .dialog [data-panel-icon-button] > svg { transition: none; }
+  .root :global(.btn-liquid-primary)::after, .dialog :global(.btn-liquid-primary)::after { animation: none !important; }
+  .root :global(.btn-liquid-primary), .dialog :global(.btn-liquid-primary), .root :global(.btn-liquid-destructive), .dialog :global(.btn-liquid-destructive) { transition: none; }
+  .root :global(.btn-liquid-primary):not(:disabled):hover, .dialog :global(.btn-liquid-primary):not(:disabled):hover,
+  .root :global(.btn-liquid-destructive):not(:disabled):hover, .dialog :global(.btn-liquid-destructive):not(:disabled):hover { transform: none; }
+}
+@media (max-width: 480px) {
+  .main { padding: 12px 10px 28px; }
+  .root :global(.app-header-glass) { min-block-size: 0; padding: 10px; gap: 12px 8px; }
+  .root :global(.app-global-actions) { gap: 6px; }
+  .root :global(.app-page-heading) h1 { font-size: 21px; }
+  .root :global(.app-page-heading) p { font-size: 12px; }
+}

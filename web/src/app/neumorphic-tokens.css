@@ -1,0 +1,164 @@
+:root {
+  --apd-neo-surface: #eef0f3;
+  --apd-neo-ink: #4a4a4a;
+  --apd-neo-muted: #626670;
+  --apd-neo-accent: #a30601;
+  --apd-neo-dark: #b8bcc3;
+  --apd-neo-light: #fff;
+  --apd-neo-soft-dark: #c3c3c3;
+  --apd-neo-field-light: rgb(255 255 255 / 38%);
+  --apd-neo-direction: 1;
+  --apd-neo-collapse-duration: 400ms;
+  --apd-neo-drawer-duration: 300ms;
+  --apd-neo-layout-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --apd-neo-soft-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --apd-neo-primary-hover: linear-gradient(155deg, var(--neo-accent-override, var(--apd-neo-accent)), var(--neo-accent-2-override, var(--neo-accent-override, #b81a13)));
+  --apd-neo-primary-ink: #f5e9c8;
+  --apd-neo-primary-hover-shadow: 0 7px 17px color-mix(in srgb, var(--neo-accent-override, var(--apd-neo-accent)) 22%, transparent), inset 0 1px 1px rgb(255 255 255 / 15%);
+  --apd-neo-login-shadow: #c3c3c3;
+  --apd-neo-input-dark: rgb(184 190 204 / 45%);
+  --apd-neo-input-light: rgb(255 255 255 / 95%);
+  --apd-neo-ring: rgb(255 255 255 / 65%);
+  --apd-neo-rim: rgb(255 255 255 / 50%);
+  --apd-neo-ring-dark: rgb(163 163 163 / 18%);
+  --apd-neo-ring-light: rgb(255 255 255 / 70%);
+  --apd-neo-focus-dark: rgb(120 10 10 / 35%);
+  --apd-neo-focus-light: rgb(212 55 55 / 25%);
+  --apd-neo-title-light: rgb(255 255 255 / 90%);
+  --apd-neo-title-dark: rgb(163 163 163 / 25%);
+  --apd-neo-card-radius: 22px;
+  --apd-neo-dialog-radius: 26px;
+  --apd-neo-logo-dark: rgb(198 202 209 / 72%);
+  --apd-neo-logo-light: rgb(255 255 255 / 98%);
+  --apd-neo-logo-hover-dark: rgb(194 199 207 / 75%);
+  --apd-neo-logo-hover-light: #fff;
+  --apd-neo-logo-press-dark: rgb(197 201 208 / 80%);
+  --apd-neo-logo-press-light: rgb(255 255 255 / 95%);
+}
+html.dark {
+  --apd-neo-primary-hover: linear-gradient(155deg, var(--neo-accent-override, var(--apd-neo-accent)), var(--neo-accent-2-override, var(--neo-accent-override, #941c19)));
+  --apd-neo-surface: #25292e;
+  --apd-neo-ink: #e7e8eb;
+  --apd-neo-muted: #a5acb5;
+  --apd-neo-accent: #b82723;
+  --apd-neo-dark: #15191d;
+  --apd-neo-light: #363c43;
+  --apd-neo-soft-dark: #15191d;
+  --apd-neo-field-light: rgb(111 122 135 / 13%);
+  --apd-neo-login-shadow: #15191d;
+  --apd-neo-input-dark: rgb(0 0 0 / 32%);
+  --apd-neo-input-light: rgb(111 122 135 / 13%);
+  --apd-neo-ring: rgb(111 122 135 / 22%);
+  --apd-neo-rim: rgb(111 122 135 / 13%);
+  --apd-neo-ring-dark: rgb(0 0 0 / 32%);
+  --apd-neo-ring-light: rgb(111 122 135 / 13%);
+  --apd-neo-focus-dark: rgb(177 26 19 / 32%);
+  --apd-neo-focus-light: rgb(239 82 77 / 20%);
+  --apd-neo-title-light: #363c43;
+  --apd-neo-title-dark: rgb(0 0 0 / 32%);
+  --apd-neo-logo-dark: #15191d;
+  --apd-neo-logo-light: #363c43;
+  --apd-neo-logo-hover-dark: #15191d;
+  --apd-neo-logo-hover-light: #363c43;
+  --apd-neo-logo-press-dark: #15191d;
+  --apd-neo-logo-press-light: #363c43;
+}
+html[dir="rtl"] { --apd-neo-direction: -1; }
+
+:root, .apd-neo-tokens {
+  --apd-neo-raised: calc(10px * var(--apd-neo-direction)) 10px 22px var(--apd-neo-dark), calc(-10px * var(--apd-neo-direction)) -10px 22px var(--apd-neo-light);
+  --apd-neo-control: calc(6px * var(--apd-neo-direction)) 7px 13px var(--apd-neo-dark), calc(-6px * var(--apd-neo-direction)) -7px 13px var(--apd-neo-light);
+  --apd-neo-inset: inset calc(6px * var(--apd-neo-direction)) 6px 10px var(--apd-neo-dark), inset calc(-6px * var(--apd-neo-direction)) -6px 10px var(--apd-neo-light);
+  --apd-neo-control-inset: inset calc(3px * var(--apd-neo-direction)) 3px 6px var(--apd-neo-dark), inset calc(-3px * var(--apd-neo-direction)) -3px 6px var(--apd-neo-light);
+  --apd-neo-popover: var(--apd-neo-control);
+  --apd-neo-toast-surface: var(--apd-neo-surface);
+  --apd-neo-toast-ink: var(--neo-text-override, var(--apd-neo-ink));
+  --apd-neo-toast-muted: var(--neo-muted-override, var(--apd-neo-muted));
+  --apd-neo-toast-accent: var(--neo-accent-override, var(--apd-neo-accent));
+  --apd-neo-toast-border: color-mix(in srgb, var(--apd-neo-dark) 65%, transparent);
+  --apd-neo-toast-shadow: var(--apd-neo-popover);
+  --apd-neo-toast-control: var(--apd-neo-control);
+  --apd-neo-toast-control-inset: var(--apd-neo-control-inset);
+  --apd-neo-menu-selection: var(--apd-neo-control-inset);
+  --apd-neo-input-inset: inset calc(-6px * var(--apd-neo-direction)) -6px 10px var(--apd-neo-input-light), inset calc(6px * var(--apd-neo-direction)) 6px 10px var(--apd-neo-input-dark);
+  --apd-neo-login-circle: calc(-22px * var(--apd-neo-direction)) -22px 44px var(--apd-neo-light), calc(22px * var(--apd-neo-direction)) 22px 50px var(--apd-neo-login-shadow), inset calc(-1px * var(--apd-neo-direction)) -1px 1px var(--apd-neo-rim);
+  --apd-neo-login-ring-inset: inset calc(3px * var(--apd-neo-direction)) 3px 9px var(--apd-neo-ring-dark), inset calc(-3px * var(--apd-neo-direction)) -3px 9px var(--apd-neo-ring-light);
+  --apd-neo-input-focus: inset calc(3px * var(--apd-neo-direction)) 3px 6px var(--apd-neo-focus-dark), inset calc(-3px * var(--apd-neo-direction)) -3px 6px var(--apd-neo-focus-light);
+  --apd-neo-dialog-focus: inset calc(3px * var(--apd-neo-direction)) 3px 6px rgb(120 10 10 / 27%), inset calc(-3px * var(--apd-neo-direction)) -3px 6px rgb(212 55 55 / 16%);
+  --apd-neo-title-shadow: calc(1px * var(--apd-neo-direction)) 1px 1px var(--apd-neo-title-light), calc(-2px * var(--apd-neo-direction)) -2px 1px var(--apd-neo-title-dark);
+  --apd-neo-logo: calc(6px * var(--apd-neo-direction)) 7px 13px var(--apd-neo-logo-dark), calc(-6px * var(--apd-neo-direction)) -7px 13px var(--apd-neo-logo-light);
+  --apd-neo-logo-hover: calc(7px * var(--apd-neo-direction)) 8px 15px var(--apd-neo-logo-hover-dark), calc(-7px * var(--apd-neo-direction)) -8px 15px var(--apd-neo-logo-hover-light);
+  --apd-neo-logo-press: inset calc(3px * var(--apd-neo-direction)) 3px 6px var(--apd-neo-logo-press-dark), inset calc(-3px * var(--apd-neo-direction)) -3px 6px var(--apd-neo-logo-press-light);
+  --apd-neo-dialog: calc(7px * var(--apd-neo-direction)) 9px 23px color-mix(in srgb, var(--apd-neo-soft-dark) 30%, transparent), calc(-4px * var(--apd-neo-direction)) -4px 14px color-mix(in srgb, var(--apd-neo-field-light) 17%, transparent);
+  --apd-neo-dialog-button: var(--apd-neo-control);
+  --apd-neo-checkbox-fill: var(--apd-neo-accent);
+  --apd-neo-checkbox-ink: #fff;
+  --apd-neo-checkbox-size: 18px;
+  --apd-neo-checkbox-radius: 5px;
+  --apd-neo-checkbox-edge: var(--panel-muted, var(--muted-foreground));
+  --apd-neo-checkbox-inset: var(--apd-neo-control-inset);
+  --apd-neo-switch-track: var(--apd-neo-control-inset);
+  --apd-neo-switch-thumb: var(--apd-neo-control);
+  --apd-neo-dialog-inset: inset calc(2px * var(--apd-neo-direction)) 2px 5px color-mix(in srgb, var(--apd-neo-soft-dark) 42%, transparent), inset calc(-2px * var(--apd-neo-direction)) -2px 5px color-mix(in srgb, var(--apd-neo-field-light) 34%, transparent);
+  --apd-neo-section-inset: var(--apd-neo-inset);
+  --apd-neo-field-inset: var(--apd-neo-input-inset);
+  --apd-neo-field-focus: var(--apd-neo-input-focus), var(--apd-neo-field-inset);
+  --apd-neo-user-row: var(--apd-neo-section-inset);
+  --apd-neo-user-row-hover: var(--apd-neo-section-inset);
+}
+html.dark, html.dark .apd-neo-tokens {
+  --apd-neo-toast-accent: color-mix(in srgb, var(--neo-accent-override, var(--apd-neo-accent)) 70%, var(--neo-text-override, var(--apd-neo-ink)));
+  --apd-neo-dialog: calc(6px * var(--apd-neo-direction)) 8px 18px rgb(0 0 0 / 23%), calc(-3px * var(--apd-neo-direction)) -3px 12px rgb(255 255 255 / 1.8%);
+}
+
+.apd-neo-tokens input[type="checkbox"]:not([aria-hidden="true"]):not([hidden]) {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  inline-size: var(--apd-neo-checkbox-size);
+  block-size: var(--apd-neo-checkbox-size);
+  padding: 0;
+  border: 0;
+  border-radius: var(--apd-neo-checkbox-radius);
+  background: transparent;
+  box-shadow: none;
+  vertical-align: middle;
+  color: var(--apd-neo-checkbox-ink);
+}
+.apd-neo-tokens input[type="checkbox"]:not([aria-hidden="true"]):not([hidden])::before {
+  content: "";
+  position: absolute;
+  left: 50%; top: 50%;
+  inline-size: var(--apd-neo-checkbox-size); block-size: var(--apd-neo-checkbox-size);
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--apd-neo-checkbox-edge);
+  border-radius: var(--apd-neo-checkbox-radius);
+  background: var(--apd-neo-surface);
+  box-shadow: var(--apd-neo-checkbox-inset);
+  pointer-events: none;
+}
+.apd-neo-tokens input[type="checkbox"]:not([aria-hidden="true"]):not([hidden])::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 5px); top: calc(50% - 4px);
+  inline-size: 10px; block-size: 6px;
+  border-left: 2px solid currentColor;
+  border-block-end: 2px solid currentColor;
+  transform: rotate(-45deg);
+  opacity: 0;
+  pointer-events: none;
+}
+.apd-neo-tokens input[type="checkbox"]:not([aria-hidden="true"]):not([hidden]):is(:checked, :indeterminate)::before {
+  border-color: var(--apd-neo-checkbox-fill);
+  background: var(--apd-neo-checkbox-fill);
+  box-shadow: none;
+}
+.apd-neo-tokens input[type="checkbox"]:not([aria-hidden="true"]):not([hidden]):checked::after { opacity: 1; }
+.apd-neo-tokens input[type="checkbox"]:not([aria-hidden="true"]):not([hidden]):indeterminate::after { block-size: 0; top: 50%; border-left: 0; border-block-end-width: 2px; transform: none; opacity: 1; }
+.apd-neo-tokens input[type="checkbox"]:not([aria-hidden="true"]):not([hidden]):focus-visible { outline: 2px solid var(--panel-icon-accent, #a30601); outline-offset: 3px; }
+.apd-neo-tokens input[type="checkbox"]:not([aria-hidden="true"]):not([hidden]):disabled { opacity: .5; cursor: not-allowed; }
+@media (max-width: 800px), (pointer: coarse) {
+  .apd-neo-tokens input[type="checkbox"]:not([aria-hidden="true"]):not([hidden]) { inline-size: 44px; block-size: 44px; }
+}

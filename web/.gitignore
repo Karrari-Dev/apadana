@@ -1,0 +1,13 @@
+node_modules/
+node_modules-reference/
+.next/
+out/
+.env
+.env.local
+*.tsbuildinfo
+go-ui-*-result.json
+go-ui-*.log
+next-env.d.ts
+test-results/
+playwright-report/
+coverage/

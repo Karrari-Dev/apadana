@@ -1,0 +1,70 @@
+name: release
+on:
+  push:
+    tags:
+      - "v*"
+env:
+  APADANA_REPO: Karrari-Dev/apadana
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goarch: amd64
+            runner: ubuntu-24.04
+          - goarch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build
+        env:
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          set -euo pipefail
+          archive="${RUNNER_TEMP}/source.tar"
+          git archive --format=tar HEAD > "$archive"
+          sum=$(sha256sum "$archive")
+          bash scripts/build-panel-release.sh "$archive" "${sum%% *}" "${RUNNER_TEMP}/built"
+          install -m 0755 scripts/apadana "${RUNNER_TEMP}/built/apadana"
+          (
+            cd "${RUNNER_TEMP}/built"
+            sha256sum apadana-panel apadana-agent apadana release.json > SHA256SUMS
+          )
+          mkdir -p dist
+          tar -C "${RUNNER_TEMP}/built" -czf "dist/apadana_linux_${GOARCH}.tar.gz" apadana-panel apadana-agent apadana release.json SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.goarch }}
+          path: dist/apadana_linux_${{ matrix.goarch }}.tar.gz
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum apadana_linux_amd64.tar.gz apadana_linux_arm64.tar.gz > SHA256SUMS
+          gh release create "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "${GITHUB_REF_NAME}" \
+            --notes "Apadana ${GITHUB_REF_NAME}" \
+            apadana_linux_amd64.tar.gz \
+            apadana_linux_arm64.tar.gz \
+            SHA256SUMS
