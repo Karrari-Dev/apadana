@@ -865,15 +865,23 @@ func (s *Service) Create(ctx context.Context, tokenHash [32]byte, operationID st
 		if err != nil {
 			return err
 		}
-		known = found
 		if !found {
-			var orphan bool
-			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_wireguard_audit WHERE operation_id=$1)`, operationID).Scan(&orphan); err != nil {
+			var auditExists bool
+			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_wireguard_audit WHERE operation_id=$1)`, operationID).Scan(&auditExists); err != nil {
 				return err
 			}
-			if orphan {
+			if auditExists {
+				plan, found, err = s.users.CreateReplayTx(ctx, tx, intent)
+				if err != nil {
+					return err
+				}
+			}
+			if auditExists && !found {
 				return ErrStorage
 			}
+		}
+		known = found
+		if !found {
 			var gone bool
 			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_create_tombstones WHERE operation_id=$1::uuid)`, operationID).Scan(&gone); err != nil {
 				return err
