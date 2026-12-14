@@ -47,6 +47,13 @@ func (s *Service) assemblePortal(ctx context.Context, tx pgx.Tx, account users.A
 		page.Address = nodes[0].Address
 	}
 	var last int64
+	var stored *time.Time
+	if err = tx.QueryRow(ctx, `SELECT max(seen_at) FROM subscription_presence WHERE resource_id=$1::uuid`, account.ResourceID).Scan(&stored); err != nil {
+		return SubscriptionPage{}, err
+	}
+	if stored != nil {
+		last = stored.Unix()
+	}
 	for _, item := range portalProtocolList(account) {
 		seat := seats[item.protocol]
 		row := SubscriptionProtocol{
@@ -96,9 +103,12 @@ type portalFacts struct {
 
 func (s *Service) portalFacts(ctx context.Context, tx pgx.Tx, account users.Account) (portalFacts, error) {
 	var facts portalFacts
-	var upload, download int64
+	var upload, download, openUp, openDown int64
+	var cutUp, cutDown, lateUp, lateDown *int64
 	var policy policyProjectionRow
 	err := tx.QueryRow(ctx, `SELECT s.reseller_hold, COALESCE(ut.upload_bytes,0), COALESCE(ut.download_bytes,0),
+ COALESCE(ot.upload_bytes,0), COALESCE(ot.download_bytes,0),
+ bp.cutoff_upload_bytes,bp.cutoff_download_bytes,bp.late_upload_bytes,bp.late_download_bytes,
  d.account_revision, d.expiry_mode, d.expiry_days, d.expiry_at, d.duration_anchor, d.deadline_unix, m.meter_epoch::text, m.first_observed_unix,
  COALESCE(d.expiry_mode IS NOT DISTINCT FROM s.policy->>'expiry_type'
  AND COALESCE(to_jsonb(d.expiry_days),'null'::jsonb) IS NOT DISTINCT FROM s.policy->'expiry_days'
@@ -106,10 +116,12 @@ func (s *Service) portalFacts(ctx context.Context, tx pgx.Tx, account users.Acco
  AND (d.expiry_at IS NULL OR d.expiry_at=(s.policy->>'expiry_at')::timestamptz), false)
  FROM user_accounts s
  LEFT JOIN accounting_user_totals ut ON ut.user_id=s.resource_id
+ LEFT JOIN accounting_protocol_totals ot ON ot.user_id=s.resource_id AND ot.protocol='openvpn'
+ LEFT JOIN accounting_billing_periods bp ON bp.user_id=s.resource_id AND bp.closed_at IS NULL
  LEFT JOIN wireguard_user_policy_intents d ON d.user_id=s.resource_id
  LEFT JOIN wireguard_user_meters m ON m.user_id=s.resource_id
  WHERE s.id=$1`, account.ID).Scan(
-		&facts.hold, &upload, &download, &policy.revision, &policy.mode, &policy.days, &policy.at, &policy.anchor, &policy.deadline, &policy.epoch, &policy.first, &policy.matches)
+		&facts.hold, &upload, &download, &openUp, &openDown, &cutUp, &cutDown, &lateUp, &lateDown, &policy.revision, &policy.mode, &policy.days, &policy.at, &policy.anchor, &policy.deadline, &policy.epoch, &policy.first, &policy.matches)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return portalFacts{}, ErrNotFound
 	}
@@ -131,6 +143,10 @@ func (s *Service) portalFacts(ctx context.Context, tx pgx.Tx, account users.Acco
 	observeNodeFirst(&policy, nodeFirst)
 	projected := projectWireGuardPolicy(account.Revision, account.Deleted, policy)
 	facts.expiry, facts.waiting = portalClock(account, projected, seen)
+	upload, download, ok := s.periodVolume(account.ResourceID, upload, download, openUp, openDown, cutUp, cutDown, lateUp, lateDown)
+	if !ok {
+		return portalFacts{}, ErrStorage
+	}
 	now := time.Now().UTC()
 	view := UserProjection{Usage: WireGuardUsage{State: "accounted", UploadBytes: &upload, DownloadBytes: &download, AccountedAt: &now}}
 	view = s.addOcserv(s.addRemoteUsage(ctx, tx, account.ResourceID, view), account.ResourceID)
@@ -248,7 +264,12 @@ func protocolEnabled(account users.Account, protocol string) bool {
 }
 
 func portalRemoteRows(ctx context.Context, tx pgx.Tx, username, resource string) ([]sessionview.Row, error) {
-	rows, err := tx.Query(ctx, `SELECT protocol, session_id, username, COALESCE(client_ip,''), EXTRACT(EPOCH FROM connected_at)::bigint FROM remote_live_sessions WHERE (resource_id=NULLIF($2,'')::uuid OR (resource_id IS NULL AND username=$1))`, username, resource)
+	rows, err := tx.Query(ctx, `SELECT s.protocol,s.session_id,s.username,COALESCE(s.client_ip,''),EXTRACT(EPOCH FROM s.connected_at)::bigint
+ FROM remote_live_sessions s JOIN remote_nodes n ON n.id=s.node_id
+ WHERE n.status='active' AND n.last_heartbeat_at >= clock_timestamp()-interval '2 minutes'
+ AND s.connected_at <= clock_timestamp()
+ AND (s.resource_id=NULLIF($2,'')::uuid OR (s.resource_id IS NULL AND s.username=$1
+ AND s.connected_at >= (SELECT date_trunc('second',u.created_at) FROM user_accounts u WHERE u.resource_id=NULLIF($2,'')::uuid)))`, username, resource)
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +281,7 @@ func portalRemoteRows(ctx context.Context, tx pgx.Tx, username, resource string)
 			return nil, err
 		}
 		if row.Connected < 1 {
-			row.Connected = 1
+			continue
 		}
 		out = append(out, row)
 	}

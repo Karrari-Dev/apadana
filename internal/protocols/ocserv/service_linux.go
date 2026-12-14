@@ -23,6 +23,8 @@ import (
 	"syscall"
 	"time"
 
+	"apadana.local/apadana/internal/platform/atomicfile"
+
 	"apadana.local/apadana/internal/domain/command"
 	"apadana.local/apadana/internal/platform/daemonlog"
 )
@@ -314,22 +316,13 @@ func ApplyLogins(dir string, logins []Login) error {
 		return ErrDaemon
 	}
 	defer clear(stored)
-	for _, login := range logins {
-		if bytes.Contains(stored, login.Password) {
-			return ErrInvalid
-		}
+	if !validRenderedPasswd(stored, logins) {
+		return ErrInvalid
 	}
 	if bytes.Equal(stored, existing) {
 		return nil
 	}
-	next := filepath.Join(dir, "passwd.next")
-	_ = os.Remove(next)
-	if err = os.WriteFile(next, stored, 0600); err != nil {
-		_ = os.Remove(next)
-		return ErrDaemon
-	}
-	if err = os.Rename(next, current); err != nil {
-		_ = os.Remove(next)
+	if err = atomicfile.Write(current, stored, 0600); err != nil {
 		return ErrDaemon
 	}
 	return nil

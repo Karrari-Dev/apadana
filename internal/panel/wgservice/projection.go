@@ -219,15 +219,7 @@ func (s *Service) ProjectUsers(ctx context.Context, hash [32]byte, ids []int64) 
 				v.Usage.AccountedAt = &now
 			}
 			if v.Usage.UploadBytes != nil && v.Usage.DownloadBytes != nil && v.Usage.AccountedAt != nil && *v.Usage.UploadBytes >= 0 && *v.Usage.DownloadBytes >= 0 {
-				live := s.openVPNLiveCredit(resource)
-				sharedUp, sharedDown, shareErr := sharedVolume(*v.Usage.UploadBytes, *v.Usage.DownloadBytes, storedUp, storedDown, live.UploadBytes, live.DownloadBytes)
-				if shareErr != nil {
-					v.Usage = WireGuardUsage{State: "unknown"}
-					out[id] = v
-					resources[id] = resource
-					continue
-				}
-				up, down, ok := projectPeriodUsage(sharedUp, sharedDown, cutUp, cutDown, lateUp, lateDown)
+				up, down, ok := s.periodVolume(resource, *v.Usage.UploadBytes, *v.Usage.DownloadBytes, storedUp, storedDown, cutUp, cutDown, lateUp, lateDown)
 				if !ok {
 					v.Usage = WireGuardUsage{State: "unknown"}
 				} else {
@@ -398,6 +390,15 @@ func observeNodeFirst(row *policyProjectionRow, nodeFirst int64) {
 		observed := nodeFirst
 		row.first = &observed
 	}
+}
+
+func (s *Service) periodVolume(resource string, upload, download, storedUp, storedDown int64, cutUp, cutDown, lateUp, lateDown *int64) (int64, int64, bool) {
+	live := s.openVPNLiveCredit(resource)
+	up, down, err := sharedVolume(upload, download, storedUp, storedDown, live.UploadBytes, live.DownloadBytes)
+	if err != nil {
+		return 0, 0, false
+	}
+	return projectPeriodUsage(up, down, cutUp, cutDown, lateUp, lateDown)
 }
 
 func projectPeriodUsage(totalUp, totalDown int64, cutUp, cutDown, lateUp, lateDown *int64) (int64, int64, bool) {

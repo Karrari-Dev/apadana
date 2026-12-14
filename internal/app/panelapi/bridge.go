@@ -340,11 +340,6 @@ func bridgeConnection(parent context.Context, c Config, pool *pgxpool.Pool, box 
 				rebasedAt = time.Now()
 			}
 			_, _ = worker.RunWork(ctx)
-			if service.TakeProtocolWake() {
-				_ = pushOcservLogins(ctx, service, client, c.NodeID)
-				_ = pushL2TPLogins(ctx, service, client, c.NodeID)
-				_ = pushOpenVPNTrust(ctx, service, client, c.NodeID)
-			}
 			if client.AuthenticatedNode() != c.NodeID || !wait(ctx, time.Second) {
 				return
 			}
@@ -353,7 +348,7 @@ func bridgeConnection(parent context.Context, c Config, pool *pgxpool.Pool, box 
 	run(func() {
 		tick := time.NewTicker(time.Second)
 		defer tick.Stop()
-		var liveSeatsAt time.Time
+		var liveSeatsAt, presenceAt time.Time
 		gate := newPushGate()
 		for ctx.Err() == nil {
 			if service.BatchHeld() {
@@ -371,6 +366,19 @@ func bridgeConnection(parent context.Context, c Config, pool *pgxpool.Pool, box 
 
 			_, _ = recovery.Flush(ctx)
 
+			if service.TakeProtocolWake() {
+				gate.stampAt = time.Time{}
+			}
+			if now := time.Now(); presenceAt.IsZero() || now.Sub(presenceAt) >= 5*time.Second {
+				presenceAt = now
+				if live, fresh := sessionview.ReadLive(now); fresh && len(live) > 0 {
+					short, stop := context.WithTimeout(ctx, 2*time.Second)
+					if err := service.RecordLocalPresence(short, live, now); err != nil {
+						log.Printf("apadana local presence recording failed (%T)", err)
+					}
+					stop()
+				}
+			}
 			pass.mark("flush")
 			if view != nil {
 				short, stop := context.WithTimeout(ctx, 3*time.Second)
@@ -519,6 +527,8 @@ func bridgeConnection(parent context.Context, c Config, pool *pgxpool.Pool, box 
 	joined.Wait()
 }
 
+var errProtocolNotReady = errors.New("protocol input not ready")
+
 func pushOpenVPNTrust(ctx context.Context, service *wgservice.Service, client *wgipc.Client, nodeID string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -527,12 +537,15 @@ func pushOpenVPNTrust(ctx context.Context, service *wgservice.Service, client *w
 	defer stop()
 	leaf, logins, ok, err := service.OpenVPNServiceTrust(short, nodeID)
 	if err == nil && !ok {
-		if ensureErr := service.EnsureOpenVPNService(short, nodeID); ensureErr == nil {
+		if err = service.EnsureOpenVPNService(short, nodeID); err == nil {
 			leaf, logins, ok, err = service.OpenVPNServiceTrust(short, nodeID)
 		}
 	}
 	if err != nil || !ok {
 		wgservice.ClearOpenVPNLogins(logins)
+		if err == nil {
+			return errProtocolNotReady
+		}
 		return err
 	}
 	defer wgservice.ClearOpenVPNLogins(logins)
@@ -565,6 +578,9 @@ func pushOcservLogins(ctx context.Context, service *wgservice.Service, client *w
 	logins, ok, err := service.OcservServiceLogins(short, nodeID)
 	if err != nil || !ok {
 		wgservice.ClearOcservLogins(logins)
+		if err == nil {
+			return errProtocolNotReady
+		}
 		return err
 	}
 	defer wgservice.ClearOcservLogins(logins)
@@ -596,6 +612,9 @@ func pushL2TPLogins(ctx context.Context, service *wgservice.Service, client *wgi
 	logins, ok, err := service.L2TPServiceLogins(short, nodeID)
 	if err != nil || !ok {
 		wgservice.ClearL2TPLogins(logins)
+		if err == nil {
+			return errProtocolNotReady
+		}
 		return err
 	}
 	defer wgservice.ClearL2TPLogins(logins)

@@ -6,23 +6,19 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"io"
 	"log"
 	"math"
 	"net/netip"
-	"os"
 	"strings"
 	"time"
 
 	"apadana.local/apadana/internal/agent/wireguardexec"
 	"apadana.local/apadana/internal/domain/command"
 	"apadana.local/apadana/internal/domain/wgepoch"
+	"apadana.local/apadana/internal/platform/bootidentity"
 	"apadana.local/apadana/internal/platform/journal"
 	"apadana.local/apadana/internal/platform/wgnative"
-	"golang.org/x/sys/unix"
 )
-
-const nativeBootPath = "/proc/sys/kernel/random/boot_id"
 
 func parseNativeBoot(raw []byte) (string, error) {
 	if len(raw) != 37 || raw[36] != '\n' {
@@ -36,25 +32,11 @@ func parseNativeBoot(raw []byte) (string, error) {
 }
 
 func readNativeBoot() (string, error) {
-	fd, err := unix.Open(nativeBootPath, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	id, err := bootidentity.Current()
 	if err != nil {
 		return "", ErrInterface
 	}
-	f := os.NewFile(uintptr(fd), "native boot identity")
-	if f == nil {
-		_ = unix.Close(fd)
-		return "", ErrInterface
-	}
-	defer f.Close()
-	var fs unix.Statfs_t
-	if unix.Fstatfs(fd, &fs) != nil || fs.Type != unix.PROC_SUPER_MAGIC {
-		return "", ErrInterface
-	}
-	raw, err := io.ReadAll(io.LimitReader(f, 38))
-	if err != nil {
-		return "", ErrInterface
-	}
-	return parseNativeBoot(raw)
+	return id, nil
 }
 
 func startupEpochID() (string, error) {

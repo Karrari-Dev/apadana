@@ -2,6 +2,7 @@ package panelapi
 
 import (
 	"context"
+	"log"
 	"time"
 
 	"apadana.local/apadana/internal/panel/wgservice"
@@ -18,10 +19,17 @@ type pushGate struct {
 	stampAt   time.Time
 	delivered map[string]string
 	pushedAt  map[string]time.Time
+	failed    map[string]pushFailure
+}
+
+type pushFailure struct {
+	stamp    string
+	at       time.Time
+	attempts uint
 }
 
 func newPushGate() *pushGate {
-	return &pushGate{delivered: map[string]string{}, pushedAt: map[string]time.Time{}}
+	return &pushGate{delivered: map[string]string{}, pushedAt: map[string]time.Time{}, failed: map[string]pushFailure{}}
 }
 
 func stampFor(s wgservice.ProtocolStamps, protocol string) string {
@@ -60,11 +68,26 @@ func (g *pushGate) run(ctx context.Context, now time.Time, read func(context.Con
 		if !due || ctx.Err() != nil {
 			continue
 		}
+		failure := g.failed[protocol]
+		stamp := failure.stamp
+		if haveStamp {
+			stamp = stampFor(stamps, protocol)
+			if failure.stamp != stamp {
+				failure = pushFailure{}
+			}
+		}
+		if failure.attempts > 0 && !now.Before(failure.at) && now.Sub(failure.at) < (time.Second<<min(failure.attempts-1, 4)) {
+			continue
+		}
 		if err := push(ctx, protocol); err != nil {
 			delete(g.delivered, protocol)
 			delete(g.pushedAt, protocol)
+			failure = pushFailure{stamp: stamp, at: now, attempts: min(failure.attempts+1, 5)}
+			g.failed[protocol] = failure
+			log.Printf("apadana protocol apply unsuccessful: protocol=%s attempt=%d error_type=%T", protocol, failure.attempts, err)
 			continue
 		}
+		delete(g.failed, protocol)
 		g.pushedAt[protocol] = now
 		if haveStamp {
 			g.delivered[protocol] = stampFor(stamps, protocol)
