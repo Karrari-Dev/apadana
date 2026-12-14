@@ -500,7 +500,7 @@ func TestServicePGConcurrentSameCreateHasOneDurableWinner(t *testing.T) {
 	var id int64
 	for r := range results {
 		if r.err != nil || r.result.Account.ID < 1 {
-			t.Fatal("concurrent exact create failed")
+			t.Fatalf("concurrent exact create failed: %v; account=%d", r.err, r.result.Account.ID)
 		}
 		if id == 0 {
 			id = r.result.Account.ID
