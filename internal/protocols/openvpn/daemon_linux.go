@@ -589,13 +589,13 @@ func ApplyTrust(dir string, server Leaf, logins []Login) error {
 	if err != nil {
 		return err
 	}
+	if err = installAuthScript(abs); err != nil {
+		return err
+	}
 	if !same {
 		if err = ReplaceTrust(abs, server, logins); err != nil {
 			return err
 		}
-	}
-	if err = installAuthScript(abs); err != nil {
-		return err
 	}
 	if certSame && !trustState.dirty && same && (!trustState.ready || trustState.dir != abs || trustState.sum != sum) {
 		trustState.dir = abs

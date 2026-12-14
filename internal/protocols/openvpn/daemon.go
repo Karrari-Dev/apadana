@@ -282,7 +282,7 @@ func sameCertificate(dir string, server Leaf) (bool, error) {
 func trustSizeLimit(name string) int {
 	switch name {
 	case "passwords":
-		return vpnpool.MaxClients * (256*4 + 96 + 36 + 4)
+		return vpnpool.MaxClients * (256*4 + 96 + 36 + 40 + 10)
 	case "names", "serials":
 		return vpnpool.MaxClients * (96 + 36 + 2)
 	default:
@@ -498,7 +498,7 @@ func authScript(db, mark string) ([]byte, error) {
 	if !ok {
 		return nil, ErrInvalid
 	}
-	return []byte("#!/bin/sh\nset -eu\nPATH=/usr/bin:/bin\nexport PATH\ndb=" + quotedDB + "\nmark=" + quotedMark + "\nawk -v db=\"$db\" -v mark=\"$mark\" '\nBEGIN { cn = ENVIRON[\"common_name\"]; if (cn == \"\") cn = ENVIRON[\"X509_0_CN\"] }\nNR == 1 { name = $0 }\nNR == 2 { secret = $0 }\nEND {\n  reason = \"reject\"\n  if (cn == \"\") reason = \"no-cn\"\n  else if (name == \"\" || secret == \"\") reason = \"reject\"\n  else {\n    matched = 0\n    while ((getline line < db) > 0) {\n      nt = split(line, t, \"\\t\")\n      if (nt == 2 && t[1] == name && t[2] == secret && name == cn) matched = 1\n      else if (nt == 3 && t[1] == name && t[2] == secret && t[3] == cn) matched = 1\n      else {\n        n = split(line, f, \" \")\n        if (n == 2 && f[1] == name && f[2] == secret && name == cn) matched = 1\n        else if (n == 3 && f[2] == secret && f[3] == cn && (f[1] == name || name == cn)) matched = 1\n      }\n    }\n    close(db)\n    if (matched == 0 && name != cn) reason = \"cn-mismatch\"\n    else if (matched == 0) reason = \"reject\"\n    else {\n      serialfile = db\n      sub(/passwords$/, \"serials\", serialfile)\n      want = \"\"\n      while ((getline sline < serialfile) > 0) {\n        sn = split(sline, sf, \" \")\n        if (sn == 2 && sf[1] == cn) want = sf[2]\n      }\n      close(serialfile)\n      got = ENVIRON[\"tls_serial_0\"]\n      gsub(/[^0-9]/, \"\", got)\n      if (want != \"\" && got != want) reason = \"reject\"\n      else {\n        heldfile = db\n        sub(/passwords$/, \"held\", heldfile)\n        denied = 0\n        while ((getline heldline < heldfile) > 0) {\n          if (heldline == cn) denied = 1\n        }\n        close(heldfile)\n        reason = denied ? \"held\" : \"ok\"\n      }\n    }\n  }\n  printf \"%s\\n\", reason > mark\n  close(mark)\n  exit reason == \"ok\" ? 0 : 1\n}\n' \"$1\"\n"), nil
+	return []byte("#!/bin/sh\nset -eu\nPATH=/usr/bin:/bin\nexport PATH\ndb=" + quotedDB + "\nmark=" + quotedMark + "\nawk -v db=\"$db\" -v mark=\"$mark\" '\nBEGIN { cn = ENVIRON[\"common_name\"]; if (cn == \"\") cn = ENVIRON[\"X509_0_CN\"] }\nNR == 1 { name = $0 }\nNR == 2 { secret = $0 }\nEND {\n  reason = \"reject\"\n  detail = \"empty-credentials\"\n  if (cn == \"\") { reason = \"no-cn\"; detail = \"missing-client-certificate-name\" }\n  else if (name == \"\" || secret == \"\") reason = \"reject\"\n  else {\n    matched = 0\n    foundName = 0\n    foundCN = 0\n    inlineSerial = 0\n    want = \"\"\n    escaped = secret\n    gsub(/%/, \"%25\", escaped)\n    gsub(/\\t/, \"%09\", escaped)\n    while ((readStatus = (getline line < db)) > 0) {\n      nt = split(line, t, \"\\t\")\n      if (nt == 5 && t[5] == \"apv2\") {\n        if (t[1] == name) foundName = 1\n        if (t[3] == cn) foundCN = 1\n        if (t[1] == name && t[3] == cn && (\"x\" t[2]) == (\"x\" escaped)) {\n          matched = 1\n          inlineSerial = 1\n          want = t[4]\n        }\n        continue\n      }\n      if (nt > 3) continue\n      if ((nt == 2 || nt == 3) && t[1] == name) foundName = 1\n      if ((nt == 2 && t[1] == cn) || (nt == 3 && t[3] == cn)) foundCN = 1\n      if (nt == 2 && t[1] == name && t[2] == secret && name == cn) matched = 1\n      else if (nt == 3 && t[1] == name && t[2] == secret && t[3] == cn) matched = 1\n      else {\n        n = split(line, f, \" \")\n        if ((n == 2 || n == 3) && f[1] == name) foundName = 1\n        if ((n == 2 && f[1] == cn) || (n == 3 && f[3] == cn)) foundCN = 1\n        if (n == 2 && f[1] == name && f[2] == secret && name == cn) matched = 1\n        else if (n == 3 && f[2] == secret && f[3] == cn && (f[1] == name || name == cn)) matched = 1\n      }\n    }\n    close(db)\n    if (readStatus < 0) detail = \"credential-store-read-error\"\n    else if (!foundName) detail = \"login-not-in-store\"\n    else if (!foundCN) detail = \"certificate-name-not-in-store\"\n    else detail = \"credential-mismatch\"\n    if (matched == 0 && name != cn) reason = \"cn-mismatch\"\n    else if (matched == 0) reason = \"reject\"\n    else {\n      serialfile = db\n      sub(/passwords$/, \"serials\", serialfile)\n      if (!inlineSerial) {\n        while ((getline sline < serialfile) > 0) {\n          sn = split(sline, sf, \" \")\n          if (sn == 2 && sf[1] == cn) want = sf[2]\n        }\n        close(serialfile)\n      }\n      got = ENVIRON[\"tls_serial_0\"]\n      gsub(/[^0-9]/, \"\", got)\n      if (want != \"\" && got != want) { reason = \"reject\"; detail = \"certificate-serial-mismatch\" }\n      else {\n        heldfile = db\n        sub(/passwords$/, \"held\", heldfile)\n        denied = 0\n        while ((getline heldline < heldfile) > 0) {\n          if (heldline == cn) denied = 1\n        }\n        close(heldfile)\n        reason = denied ? \"held\" : \"ok\"\n        detail = denied ? \"policy-held\" : \"accepted\"\n      }\n    }\n  }\n  printf \"%s\\n\", reason > mark\n  close(mark)\n  if (ENVIRON[\"APADANA_OPENVPN_AUTH_TRACE\"] == \"1\") printf \"apadana-openvpn auth-stage=%s\\n\", detail\n  exit reason == \"ok\" ? 0 : 1\n}\n' \"$1\"\n"), nil
 }
 
 func connectScript(dir string) string {
@@ -759,19 +759,27 @@ func encodeNames(logins []Login) []byte {
 func encodeLogins(logins []Login) []byte {
 	var body []byte
 	for _, login := range logins {
-		if login.Username != "" {
-			body = append(body, login.Username...)
-			body = append(body, '\t')
-			body = append(body, login.Password...)
-			body = append(body, '\t')
-			body = append(body, login.Name...)
-			body = append(body, '\n')
-			continue
+		name := login.Username
+		if name == "" {
+			name = login.Name
 		}
+		body = append(body, name...)
+		body = append(body, '\t')
+		for _, c := range login.Password {
+			switch c {
+			case '%':
+				body = append(body, "%25"...)
+			case '\t':
+				body = append(body, "%09"...)
+			default:
+				body = append(body, c)
+			}
+		}
+		body = append(body, '\t')
 		body = append(body, login.Name...)
 		body = append(body, '\t')
-		body = append(body, login.Password...)
-		body = append(body, '\n')
+		body = append(body, login.Serial...)
+		body = append(body, "\tapv2\n"...)
 	}
 	return body
 }
