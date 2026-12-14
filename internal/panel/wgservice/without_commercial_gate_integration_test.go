@@ -19,7 +19,7 @@ func TestWGServicePGWithoutCommercialGateRetainsAuthenticationAndRoles(t *testin
 		t.Fatal("unknown session was accepted without commercial licensing")
 	}
 	catalog, err := s.Catalog(f.ctx, f.token, 0)
-	if err != nil || catalog.Version != "1.0.0" || len(catalog.Nodes) != 1 || catalog.Nodes[0].ID != 1 {
+	if err != nil || catalog.Version != "1.0.1" || len(catalog.Nodes) != 1 || catalog.Nodes[0].ID != 1 {
 		t.Fatal("real administrator could not read the configured catalog without a licence")
 	}
 	if _, err := f.pool.Exec(f.ctx, `UPDATE identity_admins SET role='reseller' WHERE id=$1`, f.adminID); err != nil {
