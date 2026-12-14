@@ -56,7 +56,7 @@ verdict=$(awk -v u="$user" -v local="$local" -v have="$have" -v filecap="$fileca
 BEGIN { FS="\t" }
 FILENAME==ARGV[1] { if(FNR==2){p=$0; encoded=p; gsub(/%/,"%25",encoded); gsub(/\t/,"%09",encoded)}; next }
 p!="" && ("x" $1)==("x" u) && ((NF==4 && ("x" $2)==("x" p)) || (NF==5 && $5=="apv2" && ("x" $2)==("x" encoded))) {cap=$3; other=$4; ok=1}
-END { if(ok!=1){print "bad";exit 0} if(have==1){cap=filecap;other=fileother} if(cap>0 && local+other>=cap){print "limit " cap+0 " " other+0;exit 0} print "ok" }
+END { if(ok!=1){print "bad";exit 0} if(have==1){ cap=filecap; other=fileother } if(cap>0 && local+other>=cap){print "limit " cap+0 " " other+0;exit 0} print "ok" }
 ' "$1" /var/lib/apadana/node/openvpn/users) || exit 1
 case "$verdict" in
 ok) exit 0 ;;
