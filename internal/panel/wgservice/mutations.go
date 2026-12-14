@@ -25,6 +25,7 @@ type MutationResult struct {
 	Replay  bool
 }
 type ChangeInput struct {
+	resetDuration      bool
 	Username           users.Field[string]
 	Note               users.Field[*string]
 	Tags               users.Field[[]string]
@@ -69,6 +70,7 @@ type actionControl struct {
 	UserID               int64                `json:"user_id"`
 	ExpectedRevision     int64                `json:"expected_revision"`
 	PatchDigest          string               `json:"patch_digest"`
+	ResetDuration        bool                 `json:"reset_duration,omitempty"`
 	NodeSelectors        users.Field[[]int64] `json:"node_selectors"`
 	NodeID               int64                `json:"node_id"`
 	ExpectedGeneration   int64                `json:"expected_generation"`
@@ -110,6 +112,9 @@ type actionProofs struct {
 
 func encodeControl(c actionControl) ([]byte, error) {
 	if !wire.ValidID(c.OperationID) || !publicID(c.UserID) || c.ExpectedRevision < 1 || (c.Kind != "change" && c.Kind != "delete" && c.Kind != "rekey" && c.Kind != "retry" && c.Kind != "hold") {
+		return nil, ErrInvalid
+	}
+	if c.ResetDuration && c.Kind != "change" {
 		return nil, ErrInvalid
 	}
 	if c.Kind == "change" {
@@ -156,6 +161,9 @@ func sameStrings(a, b []string) bool {
 func enabled(i users.Intent) bool { return i.Active && i.Policy.WireGuardEnabled }
 
 func (s *Service) changeRequest(ctx context.Context, op string, id, revision int64, input ChangeInput) (mutationRequest, error) {
+	if input.resetDuration && (!input.Policy.ExpiryType.Present || input.Policy.ExpiryType.Value != "duration_days" || !input.Policy.ExpiryDays.Present || input.Policy.ExpiryDays.Value == nil) {
+		return mutationRequest{}, ErrInvalid
+	}
 	if !credentialPassword(input.OpenVPNPassword) || !credentialPassword(input.AnyConnectPassword) || !l2tpCredential(input.L2TPPassword) {
 		return mutationRequest{}, ErrInvalid
 	}
@@ -188,7 +196,7 @@ func (s *Service) changeRequest(ctx context.Context, op string, id, revision int
 		return mutationRequest{}, ErrInvalid
 	}
 	sum := sha256.Sum256(raw)
-	control := actionControl{OperationID: op, Kind: "change", UserID: id, ExpectedRevision: revision, PatchDigest: hex.EncodeToString(sum[:]), NodeSelectors: selectors}
+	control := actionControl{OperationID: op, Kind: "change", UserID: id, ExpectedRevision: revision, PatchDigest: hex.EncodeToString(sum[:]), NodeSelectors: selectors, ResetDuration: input.resetDuration}
 	encoded, err := encodeControl(control)
 	return mutationRequest{control: control, raw: encoded, change: c, openVPNPassword: append([]byte(nil), input.OpenVPNPassword...), anyConnectPassword: append([]byte(nil), input.AnyConnectPassword...), l2tpPassword: append([]byte(nil), input.L2TPPassword...)}, err
 }
@@ -606,7 +614,7 @@ func (s *Service) snapshot(ctx context.Context, tx pgx.Tx, current users.Account
 		return result, nil
 	}
 
-	policyChanged := !sameEnforcement(withoutConnectionCap(current.Policy), withoutConnectionCap(after.Policy))
+	policyChanged := c.ResetDuration || !sameEnforcement(withoutConnectionCap(current.Policy), withoutConnectionCap(after.Policy))
 	countChanged := (c.Kind == "change" || request.target != nil) && enabled(current.Intent) && enabled(after) && current.Policy.WireGuardEnabled && after.Policy.WireGuardEnabled && wireguardProfiles(current.Policy) != wireguardProfiles(after.Policy)
 	if c.Kind == "change" && enabled(current.Intent) == enabled(after) && sameStrings(current.NodeIDs, after.NodeIDs) && !countChanged && (!policyChanged || !enabled(after)) {
 		return result, nil
@@ -640,7 +648,12 @@ func (s *Service) snapshot(ctx context.Context, tx pgx.Tx, current users.Account
 	closed := false
 	if enabled(after) && (c.Kind == "hold" || c.Kind == "change") {
 		var accessErr error
-		closed, accessErr = s.accessClosed(ctx, tx, current.ResourceID, after.Policy)
+		if c.ResetDuration {
+			view, err := s.accessResult(ctx, tx, current.ResourceID, after.Policy)
+			closed, accessErr = view.Quota, err
+		} else {
+			closed, accessErr = s.accessClosed(ctx, tx, current.ResourceID, after.Policy)
+		}
 		if accessErr != nil {
 			return result, accessErr
 		}
@@ -1243,7 +1256,14 @@ func (s *Service) mutate(ctx context.Context, hash [32]byte, request mutationReq
 			if request.control.Kind == "change" {
 				plan, err = s.users.ChangeTx(ctx, tx, current.ID, current.Revision, request.change)
 			} else {
+				var local bool
+				if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_assignments g JOIN user_locations l ON l.node_id=g.node_id WHERE g.resource_id=$1 AND g.desired AND l.is_main)`, current.ResourceID).Scan(&local); err != nil {
+					return err
+				}
 				plan, err = s.users.DeleteTx(ctx, tx, current.ID, current.Revision, request.control.OperationID)
+				if err == nil && local && (current.Policy.OpenVPNEnabled || current.Policy.AnyConnectEnabled || current.Policy.L2TPEnabled) {
+					_, err = tx.Exec(ctx, `UPDATE user_accounts SET local_revoke_pending=true WHERE id=$1 AND deleted AND erase_pending`, current.ID)
+				}
 			}
 			if err != nil {
 				return err
@@ -1260,7 +1280,7 @@ func (s *Service) mutate(ctx context.Context, hash [32]byte, request mutationReq
 			}
 		}
 		if after.Revision != current.Revision {
-			if _, err = s.saveDesiredPolicy(ctx, tx, after, &current); err != nil {
+			if _, err = s.saveDesiredPolicyForChange(ctx, tx, after, &current, request.control.ResetDuration); err != nil {
 				return err
 			}
 		}

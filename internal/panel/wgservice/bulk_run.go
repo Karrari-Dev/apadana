@@ -211,7 +211,7 @@ func (s *Service) applyBulkAttempt(ctx context.Context, job bulkStored, id int64
 		}
 		plan.Active = account.Active
 	}
-	input := ChangeInput{}
+	input := ChangeInput{resetDuration: job.Action == "set_expiry_days"}
 	if plan.ActiveSet {
 		input.Active = users.Field[bool]{Present: true, Value: plan.Active}
 	}

@@ -91,6 +91,10 @@ func sameEnforcement(a, b users.Policy) bool {
 	return reflect.DeepEqual(a, b)
 }
 func managedTemplate(a users.Account, before *users.Account) (wgpolicy.Spec, error) {
+	return managedTemplateForChange(a, before, false)
+}
+
+func managedTemplateForChange(a users.Account, before *users.Account, resetDuration bool) (wgpolicy.Spec, error) {
 	p := a.Policy
 	v := wgpolicy.Spec{SpeedKbps: copyPointer(p.SpeedKbps), VolumeBytes: copyPointer(p.VolumeBytes), MaxConnections: copyPointer(p.MaxConnections), ConnectionMode: p.ConnectionMode, ExpiryMode: p.ExpiryType}
 	switch p.ExpiryType {
@@ -105,7 +109,7 @@ func managedTemplate(a users.Account, before *users.Account) (wgpolicy.Spec, err
 			return v, ErrInvalid
 		}
 		base := a.CreatedAt
-		if before != nil && !sameExpiry(before.Policy, p) {
+		if before != nil && (resetDuration || !sameExpiry(before.Policy, p)) {
 			base = a.UpdatedAt
 		}
 		if base.IsZero() || *p.ExpiryDays < 1 || *p.ExpiryDays > 3650 || base.Unix() > 253402300799-*p.ExpiryDays*86400 {
@@ -124,7 +128,14 @@ func managedTemplate(a users.Account, before *users.Account) (wgpolicy.Spec, err
 }
 
 func (s *Service) saveDesiredPolicy(ctx context.Context, tx pgx.Tx, a users.Account, before *users.Account) (wgpolicy.Spec, error) {
-	v, e := managedTemplate(a, before)
+	return s.saveDesiredPolicyForChange(ctx, tx, a, before, false)
+}
+
+func (s *Service) saveDesiredPolicyForChange(ctx context.Context, tx pgx.Tx, a users.Account, before *users.Account, resetDuration bool) (wgpolicy.Spec, error) {
+	if resetDuration && (before == nil || a.Policy.ExpiryType != "duration_days") {
+		return wgpolicy.Spec{}, ErrInvalid
+	}
+	v, e := managedTemplateForChange(a, before, resetDuration)
 	if e != nil {
 		return v, e
 	}
@@ -141,7 +152,7 @@ func (s *Service) saveDesiredPolicy(ctx context.Context, tx pgx.Tx, a users.Acco
 		if before != nil && rev != before.Revision || before == nil && rev != a.Revision {
 			return v, ErrConflict
 		}
-		if before != nil && sameExpiry(before.Policy, a.Policy) {
+		if before != nil && !resetDuration && sameExpiry(before.Policy, a.Policy) {
 			v.DeadlineUnix = deadline
 		} else if a.Policy.ExpiryType == "duration_days" {
 			x := a.UpdatedAt
@@ -169,7 +180,7 @@ func (s *Service) saveDesiredPolicy(ctx context.Context, tx pgx.Tx, a users.Acco
 
 	if found {
 		var changed int64
-		result, err := tx.Exec(ctx, `UPDATE wireguard_user_policy_intents SET account_revision=$2,expiry_mode=$3,expiry_days=$4,expiry_at=$5,duration_anchor=$6,deadline_unix=$7 WHERE user_id=$1 AND account_revision=$8`, a.ResourceID, a.Revision, a.Policy.ExpiryType, a.Policy.ExpiryDays, a.Policy.ExpiryAt, anchor, v.DeadlineUnix, rev)
+		result, err := tx.Exec(ctx, `UPDATE wireguard_user_policy_intents SET account_revision=$2,expiry_mode=$3,expiry_days=$4,expiry_at=$5,duration_anchor=$6,deadline_unix=$7,duration_reset_revision=CASE WHEN $9::boolean THEN $2 ELSE duration_reset_revision END WHERE user_id=$1 AND account_revision=$8`, a.ResourceID, a.Revision, a.Policy.ExpiryType, a.Policy.ExpiryDays, a.Policy.ExpiryAt, anchor, v.DeadlineUnix, rev, resetDuration)
 		if err != nil {
 			return v, err
 		}

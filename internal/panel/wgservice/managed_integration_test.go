@@ -622,6 +622,12 @@ func TestManagedPGOpenVPNSwitchIssuesOneAccount(t *testing.T) {
 	if err = f.service.EraseReady(f.ctx); err != nil {
 		t.Fatal("erasure failed")
 	}
+	if err = f.service.ConfirmLocalRevocations(f.ctx, []int64{second.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.service.EraseReady(f.ctx); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = f.service.Get(f.ctx, f.token, second.ID); !errors.Is(err, ErrNotFound) {
 		var state string
 		_ = f.pool.QueryRow(f.ctx, `SELECT COALESCE(string_agg(state, ','), '') FROM wireguard_placements`).Scan(&state)
