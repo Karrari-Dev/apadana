@@ -352,3 +352,19 @@ func (s *Service) BulkReady(ctx context.Context, tokenHash [32]byte, ids []int64
 	}
 	return ready, nil
 }
+
+func (s *Service) BulkCanObserveAcknowledgment(ctx context.Context, input CreateInput) bool {
+	if !input.Policy.WireGuardEnabled {
+		return true
+	}
+	locations, err := s.lookupLocations(ctx, input.NodeIDs)
+	if err != nil {
+		return true
+	}
+	for _, location := range locations {
+		if _, ok := s.interfaces[location.NodeID]; ok {
+			return true
+		}
+	}
+	return len(locations) == 0
+}

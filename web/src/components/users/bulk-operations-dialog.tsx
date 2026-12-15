@@ -64,6 +64,7 @@ import {
   type BulkProgressState,
   bulkText,
 } from "@/lib/bulk-chunks";
+import { summarizeBulkCreate } from "@/lib/bulk-create-result";
 import { BulkProgressBanner } from "@/components/users/bulk-progress-banner";
 import type { BulkUserAction, BulkUserScope, BulkUserTemplate, Node } from "@/types/api";
 
@@ -690,10 +691,7 @@ export function BulkOperationsDialog({
           : { usernames: listUsernames, template };
 
       const result = await usersApi.bulkCreate(payload, resellerId);
-      const errors = result.errors ?? [];
-      const pending = errors.filter((item) => item.user_id != null && item.username);
-      const other = errors.filter((item) => item.user_id == null || !item.username);
-      const made = result.created + pending.length;
+      const { pending, other, made } = summarizeBulkCreate(result);
       const skipped = result.skipped;
       if (bulkCreatePoolExhausted(other)) {
         toast.error(t("users.bulkDialog.poolExhausted", { created: made }));

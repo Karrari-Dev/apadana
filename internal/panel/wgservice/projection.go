@@ -3,6 +3,7 @@ package wgservice
 import (
 	"apadana.local/apadana/internal/domain/accounting"
 	"apadana.local/apadana/internal/domain/command"
+	"apadana.local/apadana/internal/panel/users"
 	"context"
 	"github.com/jackc/pgx/v5"
 	"math"
@@ -57,6 +58,7 @@ type policyProjectionRow struct {
 	mode, epoch                     *string
 	at, anchor                      *time.Time
 	matches                         bool
+	nodeFirst                       int64
 }
 
 func projectWireGuardPolicy(revision int64, deleted bool, r policyProjectionRow) *WireGuardPolicy {
@@ -68,8 +70,15 @@ func projectWireGuardPolicy(revision int64, deleted bool, r policyProjectionRow)
 		return nil
 	}
 	p := &WireGuardPolicy{State: "resolved", ExpiryMode: *r.mode}
-	if r.first != nil && *r.first > 0 {
-		t := time.Unix(*r.first, 0).UTC()
+	first := r.nodeFirst
+	if r.first != nil {
+		first = users.FirstUseUnix(first, *r.first)
+	}
+	if first > maxUnix {
+		return nil
+	}
+	if first > 0 {
+		t := time.Unix(first, 0).UTC()
 		p.FirstObservedAt = &t
 	}
 	deadline := *r.deadline
@@ -403,12 +412,8 @@ func mergeRemoteUsage(v UserProjection, up, down int64, now time.Time) UserProje
 }
 
 func observeNodeFirst(row *policyProjectionRow, nodeFirst int64) {
-	if row == nil || nodeFirst <= 0 || row.epoch == nil {
-		return
-	}
-	if row.first == nil || *row.first == 0 {
-		observed := nodeFirst
-		row.first = &observed
+	if row != nil && nodeFirst > 0 {
+		row.nodeFirst = nodeFirst
 	}
 }
 

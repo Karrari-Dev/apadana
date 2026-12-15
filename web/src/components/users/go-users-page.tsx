@@ -68,6 +68,26 @@ function canRotateWireGuard(user: GoUser) {
   return Boolean(user.wireguard_enabled && (user.wireguard_sync?.some((item) => item.node_id === 1 && item.state === "configured") || user.node_ids.some((id) => id > 1)));
 }
 
+export async function runWireGuardPeerActions(
+  nodes: number[],
+  submit: (nodeID: number) => Promise<unknown>,
+  onAccepted: (nodeID: number) => void,
+) {
+  const accepted: number[] = [];
+  const failed: { nodeID: number; error: unknown }[] = [];
+  for (const nodeID of nodes) {
+    try {
+      await submit(nodeID);
+    } catch (error) {
+      failed.push({ nodeID, error });
+      continue;
+    }
+    accepted.push(nodeID);
+    onAccepted(nodeID);
+  }
+  return { accepted, failed };
+}
+
 export function GoUserSessions({ sessions, loading, error, reload }: {
   sessions: AdminSession[];
   loading: boolean;
@@ -416,10 +436,22 @@ export function GoUsersPage({ userID }: { userID?: number }) {
       if (!binding && remote.length === 0) return;
       setBusy(true);
       try {
-        if (binding) await goUsersApi[kind](user, binding.node_id, binding.generation, binding.desired_revision);
-        for (const nodeID of remote) await goUsersApi.rekey(user, nodeID, 1, 1);
-        queryClient.removeQueries({ queryKey: ["users", user.id, "export"] });
-        setPeerAction(null); toast.success(t("go.accepted")); await refresh();
+        const nodes = binding ? [binding.node_id, ...remote] : remote;
+        const { accepted, failed } = await runWireGuardPeerActions(nodes, (nodeID) =>
+          binding?.node_id === nodeID
+            ? goUsersApi[kind](user, nodeID, binding.generation, binding.desired_revision)
+            : goUsersApi.rekey(user, nodeID, 1, 1),
+          () => queryClient.removeQueries({ queryKey: ["users", user.id, "export"] }),
+        );
+        const label = (id: number) => assignableNodes.find((node) => node.id === id)?.name || `#${id}`;
+        if (accepted.length) {
+          setPeerAction(null);
+          toast.success(failed.length ? `${t("go.accepted")}: ${accepted.map(label).join(", ")}` : t("go.accepted"));
+        }
+        if (failed.length) {
+          toast.error(failed.map(({ nodeID, error }) => `${label(nodeID)}: ${error instanceof Error ? error.message : t("errors.requestFailed")}`).join("; "));
+        }
+        if (accepted.length) await refresh();
       } catch (e) { toast.error(e instanceof Error ? e.message : t("errors.requestFailed")); }
       finally { setBusy(false); }
     }}>{t(peerAction?.kind === "retry" ? "go.retryCreation" : "go.rekey")}</Button></div></DialogContent></Dialog>
