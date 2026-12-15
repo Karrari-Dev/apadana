@@ -123,7 +123,12 @@ AND ($3<>'wireguard' OR NOT EXISTS(SELECT 1 FROM session_seats WHERE node_id=$2 
 			held = false
 			return nil
 		}
-		err = tx.QueryRow(ctx, `INSERT INTO session_seats(node_id, protocol, instance_id, resource_id, username) VALUES($1,$2,$3,$4::uuid,$5) ON CONFLICT (node_id, protocol, instance_id) DO NOTHING RETURNING true`, nodeID, protocol, instance, resource, username).Scan(&held)
+		err = tx.QueryRow(ctx, `INSERT INTO session_seats(node_id, protocol, instance_id, resource_id, username) VALUES($1,$2,$3,$4::uuid,$5)
+ON CONFLICT (node_id, protocol, instance_id) DO UPDATE
+SET resource_id=EXCLUDED.resource_id, username=EXCLUDED.username, created_at=clock_timestamp()
+WHERE session_seats.node_id=1 AND session_seats.protocol='openvpn'
+  AND EXISTS (SELECT 1 FROM user_accounts old WHERE old.resource_id=session_seats.resource_id AND old.deleted)
+RETURNING true`, nodeID, protocol, instance, resource, username).Scan(&held)
 		if errors.Is(err, pgx.ErrNoRows) {
 			err = tx.QueryRow(ctx, `SELECT resource_id::text=$1 AND username=$2 FROM session_seats WHERE node_id=$3 AND protocol=$4 AND instance_id=$5`, resource, username, nodeID, protocol, instance).Scan(&held)
 		}
