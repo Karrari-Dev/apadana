@@ -23,7 +23,7 @@ func resumeAfterReset(active, suspended, hold, expired bool) (bool, bool) {
 	if expired {
 		return false, false
 	}
-	return true, false
+	return suspended, false
 }
 
 func resumeQuota(active, suspended, hold, expired bool, used, previous, next int64, unlimited bool, hasNodes bool) (bool, bool, bool) {
