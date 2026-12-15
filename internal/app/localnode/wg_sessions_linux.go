@@ -74,8 +74,8 @@ func refreshWireGuard(ctx context.Context, iface string, uid, gid uint32) {
 		}
 	}
 	peers = wireSeats.Seat(peers, now)
-	noteWireGuardSeats(peers)
 	open, stop, slots := assignWireGuard(now, uid, gid, peers, others)
+	noteWireGuardSeats(slots)
 	rememberWireGuard(slots, string(out))
 	inventory, cancelInventory := context.WithTimeout(ctx, 3*time.Second)
 	defer cancelInventory()

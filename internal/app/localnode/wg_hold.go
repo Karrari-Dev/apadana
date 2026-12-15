@@ -54,6 +54,13 @@ func noteWireGuardSeats(peers []sessioncount.Peer) {
 	seatMu.Unlock()
 }
 
+func wireGuardSeatApproved(key [32]byte) bool {
+	seatMu.Lock()
+	defer seatMu.Unlock()
+	_, ok := seatedKeys[base64.StdEncoding.EncodeToString(key[:])]
+	return seatsKnown && ok
+}
+
 func wireGuardBillable(key [32]byte) bool {
 	seatMu.Lock()
 	defer seatMu.Unlock()

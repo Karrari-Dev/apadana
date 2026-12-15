@@ -59,3 +59,27 @@ func TestWireGuardSessionCountsOnlyThisConnection(t *testing.T) {
 		t.Fatal("a new connection kept the previous meter")
 	}
 }
+
+func TestWireGuardConnectionSeatFailsClosedBeforeAnyObservation(t *testing.T) {
+	seatMu.Lock()
+	previous, known := seatedKeys, seatsKnown
+	seatedKeys, seatsKnown = nil, false
+	seatMu.Unlock()
+	t.Cleanup(func() {
+		seatMu.Lock()
+		seatedKeys, seatsKnown = previous, known
+		seatMu.Unlock()
+	})
+	key := [32]byte{8}
+	if wireGuardSeatApproved(key) {
+		t.Fatal("wireguard admitted before a seat was accepted")
+	}
+	noteWireGuardSeats([]sessioncount.Peer{{Key: base64.StdEncoding.EncodeToString(key[:]), Handshake: 1}})
+	if !wireGuardSeatApproved(key) || wireGuardSeatApproved([32]byte{9}) {
+		t.Fatal("approved seat was not restricted to its own peer")
+	}
+	noteWireGuardSeats(nil)
+	if wireGuardSeatApproved(key) {
+		t.Fatal("released wireguard seat still permitted traffic")
+	}
+}

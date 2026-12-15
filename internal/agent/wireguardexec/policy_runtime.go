@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"apadana.local/apadana/internal/domain/command"
+	"apadana.local/apadana/internal/domain/wgpolicy"
 	"apadana.local/apadana/internal/platform/journal"
 	"apadana.local/apadana/internal/platform/wgnative"
 	"apadana.local/apadana/internal/platform/wgpolicykernel"
@@ -26,9 +27,23 @@ type policyInterface struct {
 	fresh  atomic.Pointer[policyFresh]
 }
 type policyRuntime struct {
-	authority  *LocalAuthority
-	journal    *journal.Store
-	interfaces map[string]*policyInterface
+	authority      *LocalAuthority
+	journal        *journal.Store
+	interfaces     map[string]*policyInterface
+	connectionSeat func([32]byte) bool
+}
+
+func (e *Executor) SetConnectionSeatCheck(check func([32]byte) bool) {
+	if e != nil && e.policy != nil {
+		e.policy.connectionSeat = check
+	}
+}
+
+func (p *policyRuntime) connectionSeatAllows(spec wgpolicy.Spec, key [32]byte) bool {
+	if spec.ConnectionMode != "strict" || spec.MaxConnections == nil {
+		return true
+	}
+	return p.connectionSeat != nil && p.connectionSeat(key)
 }
 
 const policyWatchdogTTL = 3 * time.Second
@@ -162,6 +177,7 @@ func (p *policyRuntime) admitMany(ctx context.Context, iface OwnedInterface, row
 		return nil
 	}
 	targets := make([]wgpolicykernel.Target, 0, len(rows))
+	commandGuard := permitGuard(permit, rows[0].decoded.Envelope.NodeID, rows[0].decoded.Digest)
 	for n := range rows {
 		row := rows[n]
 		state, readErr := p.journal.ReadPolicy(ctx, row.decoded.Envelope.ResourceID, row.decoded.Envelope.Generation)
@@ -180,7 +196,17 @@ func (p *policyRuntime) admitMany(ctx context.Context, iface OwnedInterface, row
 		if quota {
 			return ErrPolicyUnsupported
 		}
-		targets = append(targets, wgpolicykernel.Target{Policy: state.Snapshot, AddressIPv4: row.decoded.Peer.AddressIPv4, FirstObservedUnix: state.FirstObservedUnix})
+		target := wgpolicykernel.Target{Policy: state.Snapshot, AddressIPv4: row.decoded.Peer.AddressIPv4, FirstObservedUnix: state.FirstObservedUnix}
+		if !p.connectionSeatAllows(spec, row.decoded.Peer.PublicKey) {
+			if err := i.kernel.Block(ctx, target, commandGuard); err != nil {
+				return policyError(err)
+			}
+			continue
+		}
+		targets = append(targets, target)
+	}
+	if len(targets) == 0 {
+		return nil
 	}
 	lease, err := p.authority.AcquirePolicyRuntime(ctx)
 	if err != nil {
@@ -195,7 +221,6 @@ func (p *policyRuntime) admitMany(ctx context.Context, iface OwnedInterface, row
 	if err != nil {
 		return ErrDenied
 	}
-	commandGuard := permitGuard(permit, rows[0].decoded.Envelope.NodeID, rows[0].decoded.Digest)
 	dataGuard, err := lease.GuardFor(policyWatchdogTTL)
 	if err != nil {
 		return ErrDenied
@@ -238,7 +263,7 @@ func (p *policyRuntime) admit(ctx context.Context, iface OwnedInterface, d wireg
 		return ErrDenied
 	}
 	commandGuard := permitGuard(permit, d.Envelope.NodeID, d.Digest)
-	if quota || state.EffectiveDeadlineUnix != 0 && !now.Before(time.Unix(state.EffectiveDeadlineUnix, 0)) {
+	if quota || !p.connectionSeatAllows(spec, d.Peer.PublicKey) || state.EffectiveDeadlineUnix != 0 && !now.Before(time.Unix(state.EffectiveDeadlineUnix, 0)) {
 		return policyError(i.kernel.Block(ctx, target, commandGuard))
 	}
 	clock, err := wgpolicykernel.CaptureClock(now)
@@ -340,7 +365,7 @@ func (p *policyRuntime) reconcile(ctx context.Context, iface OwnedInterface, obs
 			return ErrStorage
 		}
 		targets[n] = wgpolicykernel.Target{Policy: row.Policy.Snapshot, AddressIPv4: row.AddressIPv4, FirstObservedUnix: row.Policy.FirstObservedUnix}
-		allowed[n] = !quota && (row.Policy.EffectiveDeadlineUnix == 0 || now.Before(time.Unix(row.Policy.EffectiveDeadlineUnix, 0)))
+		allowed[n] = !quota && p.connectionSeatAllows(row.Policy.Snapshot.Spec(), row.PublicKey) && (row.Policy.EffectiveDeadlineUnix == 0 || now.Before(time.Unix(row.Policy.EffectiveDeadlineUnix, 0)))
 	}
 	guard, err := lease.GuardFor(policyWatchdogTTL)
 	if err != nil {
