@@ -129,7 +129,7 @@ func TestInstallUnitsHaveFixedRoleAndPrivilegeBoundaries(t *testing.T) {
 				if !strings.Contains(s, "User=root\n") || !strings.Contains(s, productBinary+" local-node --config ") {
 					t.Fatal("local node boundary")
 				}
-				if !strings.Contains(s, "ReadWritePaths="+dataDirectory+"/local-node "+dataDirectory+"/policy -"+dataDirectory+"/openvpn -"+dataDirectory+"/ocserv -"+dataDirectory+"/l2tp "+dataDirectory+"/wireguard -/etc/ppp\n") || !strings.Contains(s, "RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET\n") || !strings.Contains(s, "CapabilityBoundingSet=CAP_NET_ADMIN CAP_SETGID CAP_SETUID\n") || strings.Contains(s, "/etc/openvpn") || strings.Contains(s, "/etc/ocserv") {
+				if !strings.Contains(s, "ReadWritePaths="+dataDirectory+"/local-node "+dataDirectory+"/policy -"+dataDirectory+"/openvpn -"+dataDirectory+"/ocserv -"+dataDirectory+"/l2tp "+dataDirectory+"/wireguard -/etc/ppp\n") || !strings.Contains(s, "RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET\n") || !strings.Contains(s, "CapabilityBoundingSet=CAP_NET_ADMIN CAP_SETGID CAP_SETUID\n") || !strings.Contains(s, "AmbientCapabilities=CAP_SETUID\n") || !strings.Contains(s, "NoNewPrivileges=yes\n") || strings.Contains(s, "/etc/openvpn") || strings.Contains(s, "/etc/ocserv") {
 					t.Fatal("local node cannot supervise its private OpenVPN directory")
 				}
 			case "apadana-local-node.socket":
