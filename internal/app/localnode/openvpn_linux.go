@@ -41,6 +41,9 @@ func superviseOpenVPN(ctx context.Context, journal string) {
 		}
 	}
 	_ = openvpn.EnsureClientInternet(dir)
+	if err := openvpn.UpgradeManagedSessionTimers(filepath.Join(dir, "server.conf"), nil); err != nil {
+		log.Printf("openvpn session timer upgrade failed: %v", err)
+	}
 	bin, err := exec.LookPath("openvpn")
 	if err != nil {
 		return
