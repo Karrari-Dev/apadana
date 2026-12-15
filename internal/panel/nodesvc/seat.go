@@ -153,11 +153,42 @@ func (s *Service) ReleaseSeat(ctx context.Context, nodeID int64, username, proto
 	if protocol != "openvpn" && protocol != "wireguard" && protocol != "anyconnect" && protocol != "l2tp_ipsec" {
 		return ErrInvalid
 	}
+	if nodeID == 1 && protocol == "openvpn" {
+		if err := s.releaseMainOpenVPNSeat(ctx, username, instance); err != nil {
+			return ErrStorage
+		}
+		return nil
+	}
 	_, err := s.pool.Exec(ctx, `DELETE FROM session_seats WHERE node_id=$1 AND protocol=$2 AND instance_id=$3 AND username=$4`, nodeID, protocol, instance, username)
 	if err != nil {
 		return ErrStorage
 	}
 	return nil
+}
+
+func (s *Service) releaseMainOpenVPNSeat(ctx context.Context, username, instance string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var resource string
+		err := tx.QueryRow(ctx, `SELECT u.resource_id::text FROM user_accounts u
+JOIN session_seats s ON s.resource_id=u.resource_id
+WHERE s.node_id=1 AND s.protocol='openvpn' AND s.instance_id=$1 AND s.username=$2
+FOR UPDATE OF u`, instance, username).Scan(&resource)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `WITH released AS (
+ DELETE FROM session_seats
+ WHERE node_id=1 AND protocol='openvpn' AND instance_id=$1 AND username=$2 AND resource_id=$3::uuid
+ RETURNING instance_id, resource_id
+)
+INSERT INTO main_openvpn_released_seats(instance_id,resource_id)
+SELECT instance_id,resource_id FROM released
+ON CONFLICT(instance_id,resource_id) DO UPDATE SET released_at=EXCLUDED.released_at`, instance, username, resource)
+		return err
+	})
 }
 
 func seatInstance(id string) bool {

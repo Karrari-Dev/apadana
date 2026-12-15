@@ -1356,6 +1356,9 @@ func (s *Service) ReconcileMainOpenVPN(ctx context.Context, tokens, resources, u
 SELECT 1, 'openvpn', live.token, u.resource_id, u.username
 FROM unnest($1::text[], $2::text[]) AS live(token, resource)
 JOIN user_accounts u ON u.resource_id::text=live.resource AND NOT u.deleted
+WHERE NOT EXISTS (
+ SELECT 1 FROM main_openvpn_released_seats r WHERE r.instance_id=live.token AND r.resource_id=u.resource_id
+)
 ON CONFLICT (node_id, protocol, instance_id) DO NOTHING`, tokens, resources); err != nil {
 				return err
 			}
@@ -1368,6 +1371,10 @@ AND NOT EXISTS (
   SELECT 1 FROM user_accounts u
   WHERE NOT u.deleted AND u.username=s.username AND u.resource_id::text = ANY($2::text[])
 )`, tokens, uncertain)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM main_openvpn_released_seats WHERE released_at < clock_timestamp() - interval '5 minutes'`)
 		return err
 	})
 	if err != nil {
