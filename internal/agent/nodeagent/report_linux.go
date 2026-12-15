@@ -140,6 +140,7 @@ func seatedCisco(rows []liveReport, root string) []liveReport {
 		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
+		row.Connected = info.ModTime().Unix()
 		out = append(out, row)
 	}
 	return out
