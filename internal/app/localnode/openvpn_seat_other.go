@@ -8,4 +8,4 @@ func startOpenVPNSeatBroker(context.Context, string, uint32, uint32) (func(), er
 	return func() {}, nil
 }
 
-func OpenVPNSeatCommand([]string) int { return 2 }
+func ProtocolSeatCommand(string, []string) int { return 2 }
