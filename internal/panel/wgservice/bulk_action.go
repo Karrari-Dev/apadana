@@ -188,6 +188,10 @@ func planBulk(s bulkSubject, action string, days int, volume int64, volumeSet bo
 			plan.Warning = s.Name + ": expiry extended but account stays disabled (data limit exceeded)"
 			return plan, nil
 		}
+		if !s.Active && !s.Known && s.Volume != nil && *s.Volume > 0 {
+			plan.Warning = s.Name + ": expiry updated; activation skipped while usage is unconfirmed"
+			return plan, nil
+		}
 		plan.ActiveSet, plan.Active = true, true
 		return plan, nil
 	case "set_expiry_days":
@@ -198,6 +202,10 @@ func planBulk(s bulkSubject, action string, days int, volume int64, volumeSet bo
 		plan := bulkPlan{Kind: "change", ExpiryType: "duration_days", Days: &span, TouchExpiry: true}
 		if overBulkCap(s) {
 			plan.Warning = s.Name + ": expiry updated but account stays disabled (data limit exceeded)"
+			return plan, nil
+		}
+		if !s.Active && !s.Known && s.Volume != nil && *s.Volume > 0 {
+			plan.Warning = s.Name + ": expiry updated; activation skipped while usage is unconfirmed"
 			return plan, nil
 		}
 		plan.ActiveSet, plan.Active = true, true

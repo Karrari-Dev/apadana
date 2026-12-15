@@ -26,8 +26,25 @@ func TestManagedPGSubscriptionKeepsLastObservedWhileOffline(t *testing.T) {
 	if err = f.service.RecordLocalPresence(f.ctx, live, observed.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
+	wgObserved := observed.Add(15 * time.Second)
+	wgLive := []sessionview.Row{{Protocol: "wireguard", Subject: account.Username, Connected: wgObserved.Unix()}}
+	if err = f.service.RecordLocalPresence(f.ctx, wgLive, wgObserved); err != nil {
+		t.Fatal(err)
+	}
 	page, err := f.service.SubscriptionPage(f.ctx, link.Token)
-	if err != nil || page.Online || page.LastOnline == nil || !page.LastOnline.Equal(observed) {
+	if err != nil || page.Online || page.LastOnline == nil || !page.LastOnline.Equal(wgObserved) {
 		t.Fatalf("presence was not retained: online=%t last=%v err=%v", page.Online, page.LastOnline, err)
+	}
+	want := map[string]time.Time{"openvpn": observed, "wireguard": wgObserved}
+	for _, protocol := range page.Protocols {
+		if expected, ok := want[protocol.Protocol]; ok {
+			if protocol.Online || protocol.Connected != nil || protocol.Seen == nil || !protocol.Seen.Equal(expected) {
+				t.Errorf("offline %s presence mismatch: online=%t connected=%v seen=%v want=%v", protocol.Protocol, protocol.Online, protocol.Connected, protocol.Seen, expected)
+			}
+			delete(want, protocol.Protocol)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing protocol presence: %v", want)
 	}
 }

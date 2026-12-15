@@ -168,11 +168,21 @@ func (s *Service) applyBulkAttempt(ctx context.Context, job bulkStored, id int64
 		return account.Username, "", ErrNotFound
 	}
 	subject := bulkSubject{Name: account.Username, Active: account.Active, Volume: account.Policy.VolumeBytes, Expiry: account.Policy.ExpiryAt}
-	if views, viewErr := s.ProjectUsers(ctx, job.Hash, []int64{id}); viewErr == nil {
-		if v, ok := views[id]; ok && v.Usage.UploadBytes != nil && v.Usage.DownloadBytes != nil && *v.Usage.UploadBytes >= 0 && *v.Usage.DownloadBytes >= 0 && *v.Usage.UploadBytes <= math.MaxInt64-*v.Usage.DownloadBytes && (v.Usage.State == "accounted" || v.Usage.State == "accounting_gap") {
-			subject.Usage = *v.Usage.UploadBytes + *v.Usage.DownloadBytes
-			subject.Known = true
+	views, viewErr := s.ProjectUsers(ctx, job.Hash, []int64{id})
+	view := views[id]
+	if viewErr == nil && view.AccountRevision == account.Revision && view.Usage.UploadBytes != nil && view.Usage.DownloadBytes != nil && *view.Usage.UploadBytes >= 0 && *view.Usage.DownloadBytes >= 0 && *view.Usage.UploadBytes <= math.MaxInt64-*view.Usage.DownloadBytes && view.Usage.State == "accounted" {
+		subject.Usage = *view.Usage.UploadBytes + *view.Usage.DownloadBytes
+		subject.Known = true
+	}
+	if job.Action == "extend_expiry_days" && (account.Policy.ExpiryType == "duration_days" || account.Policy.ExpiryType == "first_connection") {
+		if viewErr != nil {
+			return account.Username, "", viewErr
 		}
+		policy := view.PolicyForRevision(account.Revision)
+		if policy == nil || policy.EffectiveExpiresAt == nil {
+			return account.Username, "", ErrNotReady
+		}
+		subject.Expiry = policy.EffectiveExpiresAt
 	}
 	days := 0
 	if job.Days != nil {
@@ -233,6 +243,6 @@ func (s *Service) applyBulkAttempt(ctx context.Context, job bulkStored, id int64
 			return account.Username, "", opErr
 		}
 	}
-	_, err = s.Change(ctx, job.Hash, op, id, account.Revision, input)
+	_, err = s.ChangeIfCurrent(ctx, job.Hash, op, id, account.Revision, input)
 	return account.Username, plan.Warning, err
 }

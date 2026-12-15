@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 
 	"apadana.local/apadana/internal/domain/command"
 	"apadana.local/apadana/internal/panel/users"
@@ -116,7 +118,7 @@ ON CONFLICT (node_id, user_id) DO UPDATE SET username=EXCLUDED.username`, resour
 	for id := range after {
 		before[id] = struct{}{}
 	}
-	for id := range before {
+	for _, id := range orderedAssignmentNodeIDs(before) {
 		var revision int64
 		err = tx.QueryRow(ctx, `UPDATE remote_nodes SET desired_revision=desired_revision+1, sync_error=NULL, updated_at=clock_timestamp() WHERE id=$1 RETURNING desired_revision`, id).Scan(&revision)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -133,6 +135,10 @@ ON CONFLICT (node_id, user_id) DO UPDATE SET username=EXCLUDED.username`, resour
 		return err
 	}
 	return s.queueAssignmentCommands(ctx, tx, resource, removed, after, oldNames)
+}
+
+func orderedAssignmentNodeIDs(nodes map[int64]struct{}) []int64 {
+	return slices.Sorted(maps.Keys(nodes))
 }
 
 func moveRemoteUsage(ctx context.Context, tx pgx.Tx, resource string, oldNames map[int64]string) error {

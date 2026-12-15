@@ -46,13 +46,9 @@ func (s *Service) assemblePortal(ctx context.Context, tx pgx.Tx, account users.A
 		page.NodeName = nodes[0].Name
 		page.Address = nodes[0].Address
 	}
-	var last int64
-	var stored *time.Time
-	if err = tx.QueryRow(ctx, `SELECT max(seen_at) FROM subscription_presence WHERE resource_id=$1::uuid`, account.ResourceID).Scan(&stored); err != nil {
+	storedSeen, last, err := portalStoredPresence(ctx, tx, account.ResourceID)
+	if err != nil {
 		return SubscriptionPage{}, err
-	}
-	if stored != nil {
-		last = stored.Unix()
 	}
 	for _, item := range portalProtocolList(account) {
 		seat := seats[item.protocol]
@@ -65,12 +61,14 @@ func (s *Service) assemblePortal(ctx context.Context, tx pgx.Tx, account users.A
 			connected := time.Unix(seat.first, 0).UTC()
 			row.Connected = &connected
 		}
-		if seat.last > 0 {
-			seen := time.Unix(seat.last, 0).UTC()
-			row.Seen = &seen
-			if seat.last > last {
-				last = seat.last
-			}
+		protocol := item.protocol
+		if protocol == "l2tp" {
+			protocol = "l2tp_ipsec"
+		}
+		if seen := max(seat.last, storedSeen[protocol]); seen > 0 {
+			at := time.Unix(seen, 0).UTC()
+			row.Seen = &at
+			last = max(last, seen)
 		}
 		if row.Online {
 			page.Online = true
@@ -86,6 +84,25 @@ func (s *Service) assemblePortal(ctx context.Context, tx pgx.Tx, account users.A
 	return page, nil
 }
 
+func portalStoredPresence(ctx context.Context, tx pgx.Tx, resource string) (map[string]int64, int64, error) {
+	rows, err := tx.Query(ctx, `SELECT protocol, max(seen_at) FROM subscription_presence WHERE resource_id=$1::uuid GROUP BY protocol`, resource)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	byProtocol := make(map[string]int64, 4)
+	var latest int64
+	for rows.Next() {
+		var protocol string
+		var seen time.Time
+		if err := rows.Scan(&protocol, &seen); err != nil {
+			return nil, 0, err
+		}
+		byProtocol[protocol] = seen.Unix()
+		latest = max(latest, seen.Unix())
+	}
+	return byProtocol, latest, rows.Err()
+}
 func (s *Service) portalClosed(ctx context.Context, tx pgx.Tx, account users.Account) (bool, error) {
 	facts, err := s.portalFacts(ctx, tx, account)
 	if err != nil {

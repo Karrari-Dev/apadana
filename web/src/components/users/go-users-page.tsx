@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getCoreRowModel, useReactTable, type ColumnDef, type RowSelectionState } from "@tanstack/react-table";
 import { Link2, Layers, MoreHorizontal, PackageOpen, Pencil, Plus, Power, PowerOff, RefreshCw, Search, Trash2 } from "lucide-react";
@@ -86,6 +86,7 @@ export function GoUsersPage({ userID }: { userID?: number }) {
   const [exportUser, setExportUser] = useState<GoUser | null>(null);
   const [deleteUser, setDeleteUser] = useState<GoUser | null>(null);
   const [resetUser, setResetUser] = useState<GoUser | null>(null);
+  const resetInFlight = useRef(false);
   const [peerAction, setPeerAction] = useState<{ user: GoUser; kind: "rekey" | "retry" } | null>(null);
   const [bulk, setBulk] = useState(false);
   const [bulkTab, setBulkTab] = useState<"create" | "modify">("create");
@@ -234,6 +235,25 @@ export function GoUsersPage({ userID }: { userID?: number }) {
     catch (error) { toast.error(error instanceof ApiError ? error.message : error instanceof Error ? error.message : t("errors.requestFailed")); }
     finally { setBusy(false); }
   }
+  async function confirmTrafficReset() {
+    if (!resetUser || busy || resetInFlight.current) return;
+    resetInFlight.current = true;
+    setBusy(true);
+    try {
+      const updated = await goUsersApi.reset(resetUser);
+      setForm((current) => current && current !== "create" && current.id === updated.id && current.revision === resetUser.revision
+        ? { ...current, revision: updated.revision }
+        : current);
+      setResetUser(null);
+      toast.success(t("users.toasts.resetTrafficSuccess"));
+      await refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("errors.requestFailed"));
+    } finally {
+      resetInFlight.current = false;
+      setBusy(false);
+    }
+  }
   async function submit(values: UserFormValues) {
     if (!form || !cap.data) return;
     setBusy(true);
@@ -339,9 +359,9 @@ export function GoUsersPage({ userID }: { userID?: number }) {
     ) : null}
     {userID ? <Card className="enterprise-card"><CardContent className="space-y-2 pt-4">{(userSessions.data ?? []).map((row) => <div key={`${row.node_id}:${row.protocol}:${row.user_id}:${row.session_id}`} className="flex items-center justify-between gap-3 text-sm"><span>{row.protocol} · {row.node_name}</span><Button type="button" variant="outline" size="sm" onClick={() => { void sessionsApi.disconnect(row.session_id, { user_id: row.user_id, protocol: row.protocol, node_id: row.node_id }).then(() => userSessions.refetch()); }}>{t("sessions.disconnect")}</Button></div>)}{userSessions.isSuccess && (userSessions.data ?? []).length === 0 ? <p className="text-sm text-muted-foreground">{t("sessions.noSessions")}</p> : null}</CardContent></Card> : null}
     {userID && users[0] ? <Card className="enterprise-card"><CardContent className="space-y-4 pt-4"><p className="font-medium">{t("go.status")}</p>{users[0].wireguard_sync?.filter((s) => s.state !== "configured").map((s, index) => <p key={`${s.node_id}-${s.generation}-${index}`} className="text-sm">{s.state} · {s.generation} · {s.acknowledged_at ? formatDate(s.acknowledged_at) : t("go.unknown")}</p>)}<div className={styles.formPanel}><p>{t("go.usageTime")}: {users[0].wireguard_usage?.accounted_at ? formatDate(users[0].wireguard_usage.accounted_at) : t("go.unknown")}</p></div></CardContent></Card> : null}
-    {form && cap.data ? <UserFormDialog open onOpenChange={(v) => { if (!v && !busy) setForm(null); }} mode={form === "create" ? "create" : "edit"} user={form === "create" ? undefined : form} shopCatalog={isReseller ? unrestrictedShopCatalog() : GO_CATALOG} goCapabilities={{ managedPolicies: cap.data.managed_policies }} onSubmit={submit} loading={busy} onResetTraffic={(() => { if (form === "create") return undefined; const user = form; return async () => { try { await goUsersApi.reset(user); toast.success(t("users.toasts.resetTrafficSuccess")); await refresh(); } catch (e) { toast.error(e instanceof Error ? e.message : t("errors.requestFailed")); } }; })()} /> : null}
+    {form && cap.data ? <UserFormDialog open onOpenChange={(v) => { if (!v && !busy) setForm(null); }} mode={form === "create" ? "create" : "edit"} user={form === "create" ? undefined : form} shopCatalog={isReseller ? unrestrictedShopCatalog() : GO_CATALOG} goCapabilities={{ managedPolicies: cap.data.managed_policies }} onSubmit={submit} loading={busy} onResetTraffic={form === "create" ? undefined : async () => { if (!busy && !resetInFlight.current) setResetUser(form); }} /> : null}
     {exportUser ? <UnifiedExportModal user={exportUser} open onOpenChange={(v) => { if (!v) setExportUser(null); }} /> : null}
-    <Dialog open={Boolean(resetUser)} onOpenChange={(v) => { if (!v && !busy) setResetUser(null); }}><DialogContent initialFocus="content" className={`apd-neo-tokens ${shellStyles.dialog} ${styles.dialog}`}><DialogHeader className={styles.dialogHeader}><DialogTitle>{t("users.dialogs.resetTrafficTitle", { username: resetUser?.username ?? "" })}</DialogTitle><DialogDescription>{t("users.dialogs.resetTrafficDesc")}</DialogDescription></DialogHeader><div className={styles.dialogFooter}><Button variant="outline" disabled={busy} onClick={() => setResetUser(null)}>{t("common.cancel")}</Button><Button disabled={busy} onClick={async () => { if (!resetUser) return; setBusy(true); try { await goUsersApi.reset(resetUser); setResetUser(null); toast.success(t("users.toasts.resetTrafficSuccess")); await refresh(); } catch (e) { toast.error(e instanceof Error ? e.message : t("errors.requestFailed")); } finally { setBusy(false); } }}>{busy ? t("users.dialogs.resetting") : t("users.resetTraffic")}</Button></div></DialogContent></Dialog>
+    <Dialog open={Boolean(resetUser)} onOpenChange={(v) => { if (!v && !busy) setResetUser(null); }}><DialogContent initialFocus="content" className={`apd-neo-tokens ${shellStyles.dialog} ${styles.dialog}`}><DialogHeader className={styles.dialogHeader}><DialogTitle>{t("users.dialogs.resetTrafficTitle", { username: resetUser?.username ?? "" })}</DialogTitle><DialogDescription>{t("users.dialogs.resetTrafficDesc")}</DialogDescription></DialogHeader><div className={styles.dialogFooter}><Button variant="outline" disabled={busy} onClick={() => setResetUser(null)}>{t("common.cancel")}</Button><Button disabled={busy} onClick={() => void confirmTrafficReset()}>{busy ? t("users.dialogs.resetting") : t("users.resetTraffic")}</Button></div></DialogContent></Dialog>
     <Dialog open={Boolean(deleteUser)} onOpenChange={(v) => { if (!v && !busy) setDeleteUser(null); }}><DialogContent initialFocus="content" className={`apd-neo-tokens ${shellStyles.dialog} ${styles.dialog}`}><DialogHeader className={styles.dialogHeader}><DialogTitle>{t("common.delete")} — {deleteUser?.username}</DialogTitle><DialogDescription>{t("users.rowActions.deletePermanent")}</DialogDescription></DialogHeader><div className={styles.dialogFooter}><Button variant="outline" disabled={busy} onClick={() => setDeleteUser(null)}>{t("common.cancel")}</Button><Button variant="destructive" disabled={busy} onClick={async () => { if (!deleteUser) return; setBusy(true); try { await goUsersApi.delete(deleteUser); setDeleteUser(null); setSelected({}); toast.success(t("go.accepted")); await refresh(); } catch (e) { toast.error(e instanceof Error ? e.message : t("errors.requestFailed")); } finally { setBusy(false); } }}>{t("common.delete")}</Button></div></DialogContent></Dialog>
     <Dialog open={Boolean(peerAction)} onOpenChange={(v) => { if (!v && !busy) setPeerAction(null); }}><DialogContent initialFocus="content" className={`apd-neo-tokens ${shellStyles.dialog} ${styles.dialog}`}><DialogHeader className={styles.dialogHeader}><DialogTitle>{t(peerAction?.kind === "retry" ? "go.retryCreation" : "go.rekey")} — {peerAction?.user.username}</DialogTitle><DialogDescription>{t(peerAction?.kind === "retry" ? "go.retryCreationWarning" : "go.rekeyWarning")}</DialogDescription></DialogHeader><div className={styles.dialogFooter}><Button variant="outline" disabled={busy} onClick={() => setPeerAction(null)}>{t("common.cancel")}</Button><Button disabled={busy} onClick={async () => {
       if (!peerAction) return;
