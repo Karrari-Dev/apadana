@@ -199,6 +199,7 @@ export interface BulkUserCreateResult {
   skipped: number;
   errors: BulkItemError[];
   created_user_ids: number[];
+  pending_users?: BulkItemError[];
 }
 
 export interface BulkUserActionPayload {

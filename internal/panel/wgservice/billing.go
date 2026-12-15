@@ -56,22 +56,16 @@ func (s *Service) ResetUsage(ctx context.Context, hash [32]byte, period string, 
 	}
 	openVPN, cisco := s.rawLive(account.ResourceID)
 	err = commitUsagePeriod(ctx, openNode, account.ResourceID, period, s.accounting.OpenBillingPeriod)
-	opened := err == nil
-	if errors.Is(err, ErrNotReady) {
-		err = nil
-	}
 	if err != nil {
 		return MutationResult{}, err
 	}
-	if opened {
-		if err = s.accounting.SaveLiveResetMark(ctx, account.ResourceID, openVPN, cisco); err != nil {
-			if errors.Is(err, accounting.ErrInvalid) {
-				return MutationResult{}, ErrInvalid
-			}
-			return MutationResult{}, serviceError(ctx, err)
+	if err = s.accounting.SaveLiveResetMark(ctx, account.ResourceID, openVPN, cisco); err != nil {
+		if errors.Is(err, accounting.ErrInvalid) {
+			return MutationResult{}, ErrInvalid
 		}
-		s.rememberResetMark(account.ResourceID, openVPN, cisco)
+		return MutationResult{}, serviceError(ctx, err)
 	}
+	s.rememberResetMark(account.ResourceID, openVPN, cisco)
 	if err = s.shortTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		fresh, err := snapshotRemoteBaseline(ctx, tx, account.ID, account.ResourceID, period)
 		if err != nil {
@@ -133,19 +127,27 @@ WHERE user_id=$1::uuid`, resource)
 }
 
 func (s *Service) resumeReset(ctx context.Context, tx pgx.Tx, account users.Account) error {
-	view, err := s.accessResult(ctx, tx, account.ResourceID, account.Policy)
+	var hold bool
+	var revision int64
+	err := tx.QueryRow(ctx, `SELECT reseller_hold, revision FROM user_accounts WHERE id=$1 AND resource_id=$2::uuid AND NOT deleted FOR UPDATE`, account.ID, account.ResourceID).Scan(&hold, &revision)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	var hold bool
-	if err = tx.QueryRow(ctx, `SELECT reseller_hold FROM user_accounts WHERE id=$1`, account.ID).Scan(&hold); err != nil {
+	if revision != account.Revision {
+		return nil
+	}
+	view, err := s.accessResult(ctx, tx, account.ResourceID, account.Policy)
+	if err != nil {
 		return err
 	}
 	nextActive, nextMark := resumeAfterReset(account.Active, account.Policy.QuotaSuspended, hold, view.Expired)
 	if nextActive == account.Active && nextMark == account.Policy.QuotaSuspended {
 		return nil
 	}
-	tag, err := tx.Exec(ctx, `UPDATE user_accounts SET active=$2, policy=jsonb_set(policy, '{quota_suspended}', to_jsonb($3::boolean), true), revision=revision+1, updated_at=clock_timestamp() WHERE id=$1 AND NOT reseller_hold`, account.ID, nextActive, nextMark)
+	tag, err := tx.Exec(ctx, `UPDATE user_accounts SET active=$2, policy=jsonb_set(policy, '{quota_suspended}', to_jsonb($3::boolean), true), revision=revision+1, updated_at=clock_timestamp() WHERE id=$1 AND revision=$4 AND NOT deleted AND NOT reseller_hold`, account.ID, nextActive, nextMark, revision)
 	if err != nil {
 		return err
 	}

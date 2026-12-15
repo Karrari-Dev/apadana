@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"apadana.local/apadana/internal/panel/users"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -22,8 +23,8 @@ WITH live AS (
   GREATEST(COALESCE(ut.download_bytes,0) - COALESCE(ot.download_bytes,0) + COALESCE(live.download_bytes,0) + COALESCE(remote.down,0) - COALESCE(bp.cutoff_download_bytes,0) - COALESCE(bp.late_download_bytes,0), 0) AS down,
   CASE
    WHEN u.policy->>'expiry_type'='first_connection' AND (u.policy->>'expiry_days') ~ '^[0-9]{1,4}$'
-    THEN CASE WHEN GREATEST(COALESCE(NULLIF(u.policy->>'node_first_unix','')::bigint,0), COALESCE(m.first_observed_unix,0)) > 0
-     THEN GREATEST(COALESCE(NULLIF(u.policy->>'node_first_unix','')::bigint,0), COALESCE(m.first_observed_unix,0)) + (u.policy->>'expiry_days')::bigint * 86400
+    THEN CASE WHEN ` + users.FirstUseWithMeterSQL + ` > 0
+     THEN ` + users.FirstUseWithMeterSQL + ` + (u.policy->>'expiry_days')::bigint * 86400
      ELSE 0 END
    WHEN u.policy->>'expiry_type'='fixed' AND (u.policy->>'expiry_at') IS NOT NULL THEN EXTRACT(EPOCH FROM (u.policy->>'expiry_at')::timestamptz)::bigint
    ELSE COALESCE(i.deadline_unix,0)

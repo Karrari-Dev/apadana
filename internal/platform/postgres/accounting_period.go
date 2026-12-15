@@ -68,10 +68,20 @@ func (s *AccountingStore) OpenBillingPeriod(ctx context.Context, userID, periodI
 			return err
 		}
 		var cutoff accounting.Credit
-		if err = tx.QueryRow(ctx, `SELECT upload_bytes,download_bytes FROM accounting_user_totals WHERE user_id=$1 FOR UPDATE`, userID).Scan(&cutoff.UploadBytes, &cutoff.DownloadBytes); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrAccountingInvariant
+		const readTotal = `SELECT upload_bytes,download_bytes FROM accounting_user_totals WHERE user_id=$1 FOR UPDATE`
+		err = tx.QueryRow(ctx, readTotal, userID).Scan(&cutoff.UploadBytes, &cutoff.DownloadBytes)
+		if errors.Is(err, pgx.ErrNoRows) && len(checkpoints) == 0 && len(seen) == 0 {
+			if _, err = tx.Exec(ctx, `INSERT INTO accounting_user_totals(user_id)
+SELECT resource_id FROM user_accounts WHERE resource_id=$1 AND NOT deleted
+ON CONFLICT (user_id) DO NOTHING`, userID); err != nil {
+				return err
 			}
+			err = tx.QueryRow(ctx, readTotal, userID).Scan(&cutoff.UploadBytes, &cutoff.DownloadBytes)
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrAccountingInvariant
+		}
+		if err != nil {
 			return err
 		}
 		stored := map[string]accounting.Fence{}

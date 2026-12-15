@@ -1037,7 +1037,16 @@ func normalizedFilter(f Filter) (Filter, error) {
 	return f, nil
 }
 
-const firstUseSQL = `GREATEST(COALESCE(NULLIF(u.policy->>'node_first_unix','')::bigint,0), COALESCE((SELECT m.first_observed_unix FROM wireguard_user_meters m WHERE m.user_id=u.resource_id),0))`
+const firstUseNodeSQL = `NULLIF(NULLIF(u.policy->>'node_first_unix','')::bigint,0)`
+const FirstUseWithMeterSQL = `COALESCE(LEAST(` + firstUseNodeSQL + `,NULLIF(m.first_observed_unix,0)),0)`
+const firstUseSQL = `COALESCE(LEAST(` + firstUseNodeSQL + `,NULLIF((SELECT m.first_observed_unix FROM wireguard_user_meters m WHERE m.user_id=u.resource_id),0)),0)`
+
+func FirstUseUnix(a, b int64) int64 {
+	if a > 0 && (b <= 0 || a < b) {
+		return a
+	}
+	return max(b, 0)
+}
 
 const AccountDeadlineSQL = `CASE
  WHEN u.policy->>'expiry_type'='first_connection' AND (u.policy->>'expiry_days') ~ '^[0-9]{1,4}$'

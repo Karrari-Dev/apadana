@@ -29,6 +29,7 @@ type bulkCreateResponse struct {
 	Skipped        int             `json:"skipped"`
 	Errors         []bulkItemError `json:"errors"`
 	CreatedUserIDs []int64         `json:"created_user_ids"`
+	PendingUsers   []bulkItemError `json:"pending_users"`
 }
 
 type bulkItemError struct {
@@ -107,7 +108,7 @@ func (h *wireGuardUsersHandler) serveBulkCreate(w http.ResponseWriter, r *http.R
 		return
 	}
 	ready := map[int64]bool{}
-	if len(outcome.Created) > 0 {
+	if len(outcome.Created) > 0 && h.service.BulkCanObserveAcknowledgment(ctx, template) {
 		ids := make([]int64, len(outcome.Created))
 		for i, item := range outcome.Created {
 			ids[i] = item.Account.ID
@@ -150,7 +151,7 @@ func (h *wireGuardUsersHandler) serveBulkCreate(w http.ResponseWriter, r *http.R
 			}
 		}
 	}
-	response := bulkCreateResponse{Skipped: len(outcome.Skipped), Errors: []bulkItemError{}, CreatedUserIDs: []int64{}}
+	response := bulkCreateResponse{Skipped: len(outcome.Skipped), Errors: []bulkItemError{}, CreatedUserIDs: []int64{}, PendingUsers: []bulkItemError{}}
 	for _, item := range outcome.Created {
 		if ready[item.Account.ID] {
 			response.Created++
@@ -158,7 +159,9 @@ func (h *wireGuardUsersHandler) serveBulkCreate(w http.ResponseWriter, r *http.R
 			continue
 		}
 		id := item.Account.ID
-		response.Errors = append(response.Errors, bulkItemError{Username: item.Account.Username, UserID: &id, Message: "not acknowledged"})
+		pending := bulkItemError{Username: item.Account.Username, UserID: &id, Message: "not acknowledged"}
+		response.Errors = append(response.Errors, pending)
+		response.PendingUsers = append(response.PendingUsers, pending)
 	}
 	for _, item := range outcome.Failed {
 		response.Errors = append(response.Errors, bulkItemError{Username: item.Username, Message: item.Message})

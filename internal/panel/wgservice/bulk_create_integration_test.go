@@ -29,6 +29,9 @@ func TestBulkCreateRemoteOnlyWireGuardDoesNotTreatNodeRevisionAsAccountProof(t *
 	}
 	input := wgServicePGInput()
 	input.NodeIDs = []int64{2}
+	if f.service.BulkCanObserveAcknowledgment(f.ctx, input) {
+		t.Fatal("bulk waits for local acknowledgment on a remote-only selection")
+	}
 	outcome, err := f.service.CreateBatch(f.ctx, f.token, []string{"remoteonly"}, input)
 	if err != nil || len(outcome.Created) != 1 || len(outcome.Failed) != 0 {
 		t.Fatalf("created=%d failed=%d err=%v", len(outcome.Created), len(outcome.Failed), err)
