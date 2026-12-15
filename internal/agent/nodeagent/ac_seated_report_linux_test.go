@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const pendingCiscoUsers = `[
@@ -133,5 +134,18 @@ func TestTrimKeepsTheOldestLocalSeatsWithinRoom(t *testing.T) {
 	extras := overflowSeats("strict", 1, seats)
 	if len(extras) != 1 || extras[0].ID != "22" {
 		t.Fatalf("extras %+v, want only the newer seat 22", extras)
+	}
+}
+
+func TestSeatedCiscoReportsTheSecondFromItsSeatMarker(t *testing.T) {
+	ciscoRig(t, pendingCiscoUsers, "11")
+	marker := filepath.Join(stateDir, "ocserv", "live", "mfhold1", "11")
+	want := time.Unix(1780000037, 0)
+	if err := os.Chtimes(marker, want, want); err != nil {
+		t.Fatal(err)
+	}
+	rows := reportedCisco(t)
+	if len(rows) != 1 || rows[0].Connected != want.Unix() {
+		t.Fatalf("reported %+v, want the seat marker timestamp %d", rows, want.Unix())
 	}
 }
