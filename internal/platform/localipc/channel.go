@@ -257,6 +257,13 @@ func (c *Channel) Send(ctx context.Context, data []byte) error {
 }
 
 func (c *Channel) Receive(ctx context.Context) ([]byte, error) {
+	return c.ReceiveBounded(ctx, maxMessage)
+}
+
+func (c *Channel) ReceiveBounded(ctx context.Context, maxBytes int) ([]byte, error) {
+	if maxBytes < 1 || maxBytes > maxMessage {
+		return nil, ErrInvalid
+	}
 	var data []byte
 	err := c.operate(ctx, false, func(conn net.Conn) error {
 		for {
@@ -270,7 +277,7 @@ func (c *Channel) Receive(ctx context.Context) ([]byte, error) {
 			word := binary.BigEndian.Uint32(header[:])
 			more := word&moreFragments != 0
 			size := int(word &^ moreFragments)
-			if size == 0 || size > maxFragment || more && size != maxFragment || len(data)+size > maxMessage {
+			if size == 0 || size > maxFragment || more && size != maxFragment || len(data)+size > maxBytes {
 				return ErrProtocol
 			}
 			start := len(data)

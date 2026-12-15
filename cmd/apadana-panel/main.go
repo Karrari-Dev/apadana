@@ -117,6 +117,9 @@ func run(args []string, out, errOut io.Writer) int {
 	if len(args) > 0 && args[0] == "backup-job" {
 		return backupJob(args[1:], errOut)
 	}
+	if len(args) > 0 && args[0] == "openvpn-seat" {
+		return localnode.OpenVPNSeatCommand(args[1:])
+	}
 	if len(args) > 0 && args[0] == "seat" {
 		return panelSeat(args[1:], errOut)
 	}

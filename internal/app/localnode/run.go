@@ -198,7 +198,13 @@ func Run(ctx context.Context, cfg Config) (result error) {
 	prepareInstalledProtocols(v.config.JournalDirectory)
 	wgipc.SetCertificateIssue(startCertificate)
 
-	go superviseOpenVPN(life, v.config.JournalDirectory)
+	stopSeatBroker, brokerErr := startOpenVPNSeatBroker(life, v.config.JournalDirectory, v.config.APIUID, v.config.APIGID)
+	if brokerErr == nil {
+		defer stopSeatBroker()
+		go superviseOpenVPN(life, v.config.JournalDirectory)
+	} else {
+		log.Print("openvpn seat broker unavailable")
+	}
 	go applyListenQueue(life)
 
 	go superviseOcserv(life, v.config.JournalDirectory)
