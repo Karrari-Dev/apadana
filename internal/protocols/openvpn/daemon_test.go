@@ -374,3 +374,17 @@ func TestConnectScriptLocksInsideTheNodeDirectory(t *testing.T) {
 		t.Fatal("disconnect does not keep the final counters")
 	}
 }
+
+func TestManagedServerDetectsSilentDisconnectInTenSeconds(t *testing.T) {
+	for _, transport := range []string{"udp", "tcp"} {
+		body := DisplayConfig(41194, transport)
+		for _, line := range []string{"\nping 3\n", "\nping-restart 10\n", "\npush \"ping 3\"\n", "\npush \"ping-restart 30\"\n"} {
+			if !strings.Contains(body, line) {
+				t.Fatalf("%s listener missing %q", transport, line)
+			}
+		}
+		if strings.Contains(body, "\nkeepalive ") {
+			t.Fatalf("%s listener still doubles the timeout via keepalive", transport)
+		}
+	}
+}

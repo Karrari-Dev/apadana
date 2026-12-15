@@ -10,6 +10,8 @@ func apply(context.Context, Config) error { return errString("node install runs 
 
 func installService() error { return errString("node install runs on Linux") }
 
+func upgradeOpenVPNTimers(context.Context) error { return nil }
+
 func restartAgent() error { return errString("node install runs on Linux") }
 
 func setListeners(context.Context, bool) error { return errString("node install runs on Linux") }

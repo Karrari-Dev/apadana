@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"apadana.local/apadana/internal/domain/vpnpool"
+	"apadana.local/apadana/internal/protocols/openvpn"
 )
 
 func panelHost() bool {
@@ -153,6 +154,14 @@ func writeWireGuard(ctx context.Context, cfg Config) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(stateDir, "wg-up.sh"), []byte(script), 0700)
+}
+
+func upgradeOpenVPNTimers(ctx context.Context) error {
+	return openvpn.UpgradeManagedSessionTimers(filepath.Join(stateDir, "openvpn", "server.conf"), func() error {
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		return restartUnit(ctx, "apadana-node-openvpn.service")
+	})
 }
 
 func writeOpenVPN(cfg Config) error {

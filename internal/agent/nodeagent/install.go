@@ -184,6 +184,11 @@ func Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if cfg.selected("openvpn") {
+		if err = upgradeOpenVPNTimers(ctx); err != nil {
+			return fmt.Errorf("openvpn session timer upgrade: %w", err)
+		}
+	}
 	users := []string{}
 	applied := loadApplied()
 	heldAccounts, known := loadHeldState()

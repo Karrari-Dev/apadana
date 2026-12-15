@@ -399,7 +399,7 @@ func internetLines() string {
 }
 
 func serviceConfig(s Settings, dir, script string) string {
-	body := fmt.Sprintf("local %s\nport %d\nproto udp\ndev %s\ndev-type tun\ntopology subnet\nserver %s %s\nca %s\ncert %s\nkey %s\ndh none\necdh-curve prime256v1\ndata-ciphers AES-256-GCM\ndata-ciphers-fallback AES-256-GCM\nauth SHA256\ntls-version-min 1.2\nscript-security 2\nverify-client-cert require\nremote-cert-tls client\nauth-user-pass-verify %s via-file\ntmp-dir %s\nmanagement %s unix\nkeepalive 10 30\npersist-key\npersist-tun\nexplicit-exit-notify 1\nmax-clients %d\nverb 3\n",
+	body := fmt.Sprintf("local %s\nport %d\nproto udp\ndev %s\ndev-type tun\ntopology subnet\nserver %s %s\nca %s\ncert %s\nkey %s\ndh none\necdh-curve prime256v1\ndata-ciphers AES-256-GCM\ndata-ciphers-fallback AES-256-GCM\nauth SHA256\ntls-version-min 1.2\nscript-security 2\nverify-client-cert require\nremote-cert-tls client\nauth-user-pass-verify %s via-file\ntmp-dir %s\nmanagement %s unix\n"+ManagedSessionTimers+"persist-key\npersist-tun\nexplicit-exit-notify 1\nmax-clients %d\nverb 3\n",
 		s.Address, s.Port, s.Device, s.Network, s.Mask, filepath.Join(dir, "ca.crt"), filepath.Join(dir, "server.crt"), filepath.Join(dir, "server.key"), script, dir, filepath.Join(dir, "mgmt.sock"), vpnpool.MaxClients)
 	if productOpenVPN(s) {
 		body += internetLines()
@@ -771,6 +771,7 @@ func canonicalManagedServerConfig(dir, text string) bool {
 		return false
 	}
 	script := filepath.Join(dir, "auth.sh")
+	text = migrateSessionTimers(text)
 	if SetTransport(serviceConfig(settings, dir, script), proto) == text {
 		return true
 	}
