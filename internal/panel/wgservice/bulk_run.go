@@ -167,6 +167,16 @@ func (s *Service) applyBulkAttempt(ctx context.Context, job bulkStored, id int64
 	if account.Deleted || account.OwnerID != job.Owner {
 		return account.Username, "", ErrNotFound
 	}
+	if bulkAdditive(job.Action) && job.Inflight != nil && *job.Inflight == id && job.InflightOp != "" {
+		var accepted bool
+		err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_wireguard_actions WHERE operation_id=$1::uuid AND actor_id=$2 AND user_id=$3 AND kind='change')`, job.InflightOp, job.Owner, id).Scan(&accepted)
+		if err != nil {
+			return account.Username, "", serviceError(ctx, err)
+		}
+		if accepted {
+			return account.Username, "", nil
+		}
+	}
 	subject := bulkSubject{Name: account.Username, Active: account.Active, Volume: account.Policy.VolumeBytes, Expiry: account.Policy.ExpiryAt, UnlimitedExpiry: account.Policy.ExpiryType == "none"}
 	views, viewErr := s.ProjectUsers(ctx, job.Hash, []int64{id})
 	view := views[id]
