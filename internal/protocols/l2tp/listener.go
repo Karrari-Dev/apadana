@@ -120,6 +120,18 @@ if [ ${#name} -gt 96 ]; then
 exit 0
 fi
 file="/var/lib/apadana/l2tp/calls/$name/$PPID"
+close_session() {
+rm -f "/var/lib/apadana/l2tp/live/$name/$PPID" || true
+if [ -x /opt/apadana/bin/apadana-panel ]; then
+/opt/apadana/bin/apadana-panel l2tp-seat drop "$name" "$PPID" || true
+fi
+[ -f "$file" ] || return 0
+IFS= read -r pid < "$file" || return 0
+if [ "$pid" = "$PPID" ]; then
+rm -f "$file" || true
+fi
+}
+trap close_session EXIT
 iface=
 if [ -f "$file" ]; then
 n=0
@@ -155,15 +167,6 @@ mkdir -p "$final"
 printf '%s %s %s\n' "$PPID" "$up" "$down" > "$final/.$PPID"
 chmod 0600 "$final/.$PPID"
 mv -f "$final/.$PPID" "$final/$PPID"
-fi
-rm -f "/var/lib/apadana/l2tp/live/$name/$PPID"
-if [ -x /opt/apadana/bin/apadana-panel ]; then
-/opt/apadana/bin/apadana-panel l2tp-seat drop "$name" "$PPID" || true
-fi
-[ -f "$file" ] || exit 0
-IFS= read -r pid < "$file" || exit 0
-if [ "$pid" = "$PPID" ]; then
-rm -f "$file"
 fi
 exit 0
 `)

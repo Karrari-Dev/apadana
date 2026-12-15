@@ -11,6 +11,11 @@ import (
 
 func runSessionDown(t *testing.T, failingRead bool) (string, bool) {
 	t.Helper()
+	return runSessionDownWithFinalBlock(t, failingRead, false)
+}
+
+func runSessionDownWithFinalBlock(t *testing.T, failingRead, blockedFinal bool) (string, bool) {
+	t.Helper()
 	root := t.TempDir()
 	script := strings.ReplaceAll(string(sessionDownScript()), "/var/lib/apadana/", root+"/")
 	script = strings.ReplaceAll(script, "/sys/class/net/", root+"/net/")
@@ -22,6 +27,9 @@ func runSessionDown(t *testing.T, failingRead bool) (string, bool) {
 		filepath.Join(root, "l2tp", "live", "alice", pid):            pid + "\n",
 		filepath.Join(root, "net", "ppp7", "statistics", "rx_bytes"): "500\n",
 		filepath.Join(root, "net", "ppp7", "statistics", "tx_bytes"): "900\n",
+	}
+	if blockedFinal {
+		files[filepath.Join(root, "l2tp", "final")] = "not a directory"
 	}
 	if failingRead {
 		files[filepath.Join(root, "bin", "tr")] = "#!/bin/sh\nexit 1\n"
@@ -53,5 +61,12 @@ func TestSessionDownReadsTheInterfaceControl(t *testing.T) {
 	final, liveGone := runSessionDown(t, false)
 	if f := strings.Fields(final); len(f) != 3 || f[1] != "500" || f[2] != "900" || !liveGone {
 		t.Fatalf("control: interface counters not used (%q, gone=%t)", final, liveGone)
+	}
+}
+
+func TestSessionDownDropsLiveSeatEvenWhenFinalWriteIsBlocked(t *testing.T) {
+	_, liveGone := runSessionDownWithFinalBlock(t, false, true)
+	if !liveGone {
+		t.Fatal("accounting storage failure stranded an exclusive L2TP seat")
 	}
 }
