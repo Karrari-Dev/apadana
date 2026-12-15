@@ -202,14 +202,14 @@ func Run(ctx context.Context, cfg Config) (result error) {
 	if brokerErr == nil {
 		defer stopSeatBroker()
 		go superviseOpenVPN(life, v.config.JournalDirectory)
+		go superviseL2TP(life, v.config.JournalDirectory)
 	} else {
-		log.Print("openvpn seat broker unavailable")
+		log.Print("VPN seat broker unavailable")
 	}
 	go applyListenQueue(life)
 
 	go superviseOcserv(life, v.config.JournalDirectory)
 
-	go superviseL2TP(life, v.config.JournalDirectory)
 	if len(owned) > 0 {
 		go superviseWireGuardSessions(life, owned[0].Native.Name, v.config.APIUID, v.config.APIGID)
 	}

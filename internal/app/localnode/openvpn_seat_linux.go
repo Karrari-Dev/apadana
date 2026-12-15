@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -21,20 +22,25 @@ const managedOpenVPNSeatSocket = managedSeatJournal + "/openvpn-seat.sock"
 const openVPNSeatMax = 128
 
 func validBrokerRequest(args []string) bool {
-	if len(args) != 3 || (args[0] != "hold" && args[0] != "drop") || len(args[1]) < 1 || len(args[1]) > 96 {
+	if len(args) != 4 || (args[0] != "openvpn" && args[0] != "l2tp") || (args[1] != "hold" && args[1] != "drop") || len(args[2]) < 1 || len(args[2]) > 96 {
 		return false
 	}
-	for i := range args[1] {
-		c := args[1][i]
+	for i := range args[2] {
+		c := args[2][i]
 		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
 			return false
 		}
 	}
-	ip, err := netip.ParseAddr(strings.ReplaceAll(args[2], "x", "."))
-	return err == nil && ip.Is4() && strings.ReplaceAll(ip.String(), ".", "x") == args[2]
+	if args[0] == "l2tp" {
+		pid, err := strconv.ParseInt(args[3], 10, 32)
+		return err == nil && pid > 0 && strconv.FormatInt(pid, 10) == args[3]
+	}
+	ip, err := netip.ParseAddr(strings.ReplaceAll(args[3], "x", "."))
+	return err == nil && ip.Is4() && strings.ReplaceAll(ip.String(), ".", "x") == args[3]
 }
 
-func OpenVPNSeatCommand(args []string) int {
+func ProtocolSeatCommand(protocol string, args []string) int {
+	args = append([]string{protocol}, args...)
 	if os.Geteuid() != 0 || !validBrokerRequest(args) {
 		return 2
 	}
@@ -60,7 +66,7 @@ func startOpenVPNSeatBroker(ctx context.Context, journal string, uid, gid uint32
 		return func() {}, nil
 	}
 	return listenOpenVPNSeatBroker(ctx, managedOpenVPNSeatSocket, func(args []string) int {
-		return panelSeat(uid, gid, args[0], args[1], "openvpn", args[2])
+		return panelSeat(uid, gid, args[1], args[2], args[0], args[3])
 	})
 }
 
