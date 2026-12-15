@@ -130,6 +130,17 @@ describe("edit keeps the stored connection limits", () => {
     expect(payload.max_connections).toBe(3);
   });
 
+  it("rejects a positive speed below rounding precision but preserves intentional zero", async () => {
+    const onSubmit = vi.fn<SubmitHandler>(async () => undefined);
+    await mount({ onSubmit });
+    await act(async () => { harness.form!.setValue("speed_limit_value", 0.0004, { shouldDirty: true }); });
+    await submit();
+    expect(onSubmit).not.toHaveBeenCalled();
+    await act(async () => { harness.form!.setValue("speed_limit_value", 0, { shouldDirty: true }); });
+    await submit();
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(formValuesToUserPayload(onSubmit.mock.calls[0][0], "edit").speed_limit_kbps).toBeNull();
+  });
   it("keeps a connection count of 0 or 11 on the field and refuses the save", async () => {
     const onSubmit = vi.fn<SubmitHandler>(async () => undefined);
     await mount({ onSubmit });

@@ -166,7 +166,13 @@ func (s *Service) portalFacts(ctx context.Context, tx pgx.Tx, account users.Acco
 	}
 	now := time.Now().UTC()
 	view := UserProjection{Usage: WireGuardUsage{State: "accounted", UploadBytes: &upload, DownloadBytes: &download, AccountedAt: &now}}
-	view = s.addOcserv(s.addRemoteUsage(ctx, tx, account.ResourceID, view), account.ResourceID)
+	view, err = s.addRemoteUsageChecked(ctx, tx, account.ResourceID, s.addOcserv(view, account.ResourceID), false)
+	if err != nil {
+		return portalFacts{}, err
+	}
+	if view.Usage.State == "unknown" {
+		return portalFacts{}, ErrStorage
+	}
 	if view.Usage.UploadBytes != nil && view.Usage.DownloadBytes != nil {
 		upload, download = *view.Usage.UploadBytes, *view.Usage.DownloadBytes
 	}

@@ -97,7 +97,7 @@ func (s *Service) runBulkJob(ctx context.Context, id string) {
 			return
 		}
 		userID := job.Targets[job.Next]
-		if bulkAdditive(job.Action) && (job.Inflight == nil || *job.Inflight != userID || job.InflightOp == "") {
+		if (bulkAdditive(job.Action) || job.Action == "reset_traffic") && (job.Inflight == nil || *job.Inflight != userID || job.InflightOp == "") {
 			op, opErr := randomUUID()
 			if opErr != nil {
 				return
@@ -167,7 +167,7 @@ func (s *Service) applyBulkAttempt(ctx context.Context, job bulkStored, id int64
 	if account.Deleted || account.OwnerID != job.Owner {
 		return account.Username, "", ErrNotFound
 	}
-	subject := bulkSubject{Name: account.Username, Active: account.Active, Volume: account.Policy.VolumeBytes, Expiry: account.Policy.ExpiryAt}
+	subject := bulkSubject{Name: account.Username, Active: account.Active, Volume: account.Policy.VolumeBytes, Expiry: account.Policy.ExpiryAt, UnlimitedExpiry: account.Policy.ExpiryType == "none"}
 	views, viewErr := s.ProjectUsers(ctx, job.Hash, []int64{id})
 	view := views[id]
 	if viewErr == nil && view.AccountRevision == account.Revision && view.Usage.UploadBytes != nil && view.Usage.DownloadBytes != nil && *view.Usage.UploadBytes >= 0 && *view.Usage.DownloadBytes >= 0 && *view.Usage.UploadBytes <= math.MaxInt64-*view.Usage.DownloadBytes && view.Usage.State == "accounted" {
@@ -179,10 +179,16 @@ func (s *Service) applyBulkAttempt(ctx context.Context, job bulkStored, id int64
 			return account.Username, "", viewErr
 		}
 		policy := view.PolicyForRevision(account.Revision)
-		if policy == nil || policy.EffectiveExpiresAt == nil {
+		if policy == nil {
 			return account.Username, "", ErrNotReady
 		}
-		subject.Expiry = policy.EffectiveExpiresAt
+		if account.Policy.ExpiryType == "first_connection" && policy.State == "waiting_first_use" && account.Policy.ExpiryDays != nil {
+			subject.WaitingFirstUseDays = account.Policy.ExpiryDays
+		} else if policy.EffectiveExpiresAt != nil {
+			subject.Expiry = policy.EffectiveExpiresAt
+		} else {
+			return account.Username, "", ErrNotReady
+		}
 	}
 	days := 0
 	if job.Days != nil {
@@ -197,6 +203,8 @@ func (s *Service) applyBulkAttempt(ctx context.Context, job bulkStored, id int64
 		return account.Username, "", err
 	}
 	switch plan.Kind {
+	case "unchanged":
+		return account.Username, "", nil
 	case "delete":
 		op, opErr := randomUUID()
 		if opErr != nil {
@@ -205,11 +213,10 @@ func (s *Service) applyBulkAttempt(ctx context.Context, job bulkStored, id int64
 		_, err = s.Delete(ctx, job.Hash, op, id, account.Revision)
 		return account.Username, "", err
 	case "reset":
-		period, opErr := randomUUID()
-		if opErr != nil {
-			return account.Username, "", opErr
+		if job.Inflight == nil || *job.Inflight != id || job.InflightOp == "" {
+			return account.Username, "", ErrNotReady
 		}
-		_, err = s.ResetUsage(ctx, job.Hash, period, id, account.Revision, false)
+		_, err = s.ResetUsage(ctx, job.Hash, job.InflightOp, id, account.Revision, false)
 		return account.Username, "", err
 	case "resync":
 		if _, err = s.RequeueDeadCreates(ctx, job.Hash, []int64{id}, map[string]struct{}{}); err != nil && !errors.Is(err, ErrForbidden) {

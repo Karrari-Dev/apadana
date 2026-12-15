@@ -52,7 +52,7 @@ import { parseCsvFilter, USER_STATUS_FILTERS, USER_PROTOCOL_FILTERS } from "@/li
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { BulkOperationsDialog } from "@/components/users/bulk-operations-dialog";
-import type { Node, User } from "@/types/api";
+import type { AdminSession, Node, User } from "@/types/api";
 import styles from "./users.module.css";
 import shellStyles from "@/components/layout/panel-shell.module.css";
 
@@ -68,6 +68,51 @@ function canRotateWireGuard(user: GoUser) {
   return Boolean(user.wireguard_enabled && (user.wireguard_sync?.some((item) => item.node_id === 1 && item.state === "configured") || user.node_ids.some((id) => id > 1)));
 }
 
+export function GoUserSessions({ sessions, loading, error, reload }: {
+  sessions: AdminSession[];
+  loading: boolean;
+  error: Error | null | undefined;
+  reload: () => Promise<unknown>;
+}) {
+  const { t } = useI18n();
+  const active = useRef(new Set<string>());
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+
+  async function disconnect(row: AdminSession, key: string) {
+    if (active.current.has(key)) return;
+    active.current.add(key);
+    setPending(new Set(active.current));
+    try {
+      const result = await sessionsApi.disconnect(row.session_id, {
+        user_id: row.user_id, protocol: row.protocol, node_id: row.node_id,
+      });
+      if (result.pending || result.accepted) {
+        toast.message(t("sessions.toasts.disconnectPending", { username: row.username }));
+        await reload();
+      } else {
+        toast.error(t("sessions.toasts.disconnectFailedNamed", { username: row.username }));
+      }
+    } catch (failure) {
+      toast.error(failure instanceof Error ? failure.message : t("sessions.toasts.disconnectError"));
+    } finally {
+      active.current.delete(key);
+      setPending(new Set(active.current));
+    }
+  }
+
+  return <Card className="enterprise-card"><CardContent className="space-y-2 pt-4">
+    {error ? <ErrorState message={error.message} onRetry={() => void reload()} /> : loading ? <p role="status">{t("common.loading")}</p> : sessions.length ? sessions.map((row) => {
+      const key = `${row.node_id}:${row.protocol}:${row.user_id}:${row.session_id}`;
+      const busy = pending.has(key);
+      return <div key={key} className="flex items-center justify-between gap-3 text-sm">
+        <span>{row.protocol} · {row.node_name}</span>
+        <Button type="button" variant="outline" size="sm" disabled={busy} aria-busy={busy} onClick={() => void disconnect(row, key)}>
+          {busy ? t("sessions.toasts.disconnectPending", { username: row.username }) : t("sessions.disconnect")}
+        </Button>
+      </div>;
+    }) : <p className="text-sm text-muted-foreground">{t("sessions.noSessions")}</p>}
+  </CardContent></Card>;
+}
 export function GoUsersPage({ userID }: { userID?: number }) {
   const { t } = useI18n();
   const { path } = usePanelPrefix();
@@ -357,7 +402,7 @@ export function GoUsersPage({ userID }: { userID?: number }) {
         </CardContent>
       </Card>
     ) : null}
-    {userID ? <Card className="enterprise-card"><CardContent className="space-y-2 pt-4">{(userSessions.data ?? []).map((row) => <div key={`${row.node_id}:${row.protocol}:${row.user_id}:${row.session_id}`} className="flex items-center justify-between gap-3 text-sm"><span>{row.protocol} · {row.node_name}</span><Button type="button" variant="outline" size="sm" onClick={() => { void sessionsApi.disconnect(row.session_id, { user_id: row.user_id, protocol: row.protocol, node_id: row.node_id }).then(() => userSessions.refetch()); }}>{t("sessions.disconnect")}</Button></div>)}{userSessions.isSuccess && (userSessions.data ?? []).length === 0 ? <p className="text-sm text-muted-foreground">{t("sessions.noSessions")}</p> : null}</CardContent></Card> : null}
+    {userID ? <GoUserSessions sessions={userSessions.data ?? []} loading={userSessions.isPending} error={userSessions.error} reload={userSessions.refetch} /> : null}
     {userID && users[0] ? <Card className="enterprise-card"><CardContent className="space-y-4 pt-4"><p className="font-medium">{t("go.status")}</p>{users[0].wireguard_sync?.filter((s) => s.state !== "configured").map((s, index) => <p key={`${s.node_id}-${s.generation}-${index}`} className="text-sm">{s.state} · {s.generation} · {s.acknowledged_at ? formatDate(s.acknowledged_at) : t("go.unknown")}</p>)}<div className={styles.formPanel}><p>{t("go.usageTime")}: {users[0].wireguard_usage?.accounted_at ? formatDate(users[0].wireguard_usage.accounted_at) : t("go.unknown")}</p></div></CardContent></Card> : null}
     {form && cap.data ? <UserFormDialog open onOpenChange={(v) => { if (!v && !busy) setForm(null); }} mode={form === "create" ? "create" : "edit"} user={form === "create" ? undefined : form} shopCatalog={isReseller ? unrestrictedShopCatalog() : GO_CATALOG} goCapabilities={{ managedPolicies: cap.data.managed_policies }} onSubmit={submit} loading={busy} onResetTraffic={form === "create" ? undefined : async () => { if (!busy && !resetInFlight.current) setResetUser(form); }} /> : null}
     {exportUser ? <UnifiedExportModal user={exportUser} open onOpenChange={(v) => { if (!v) setExportUser(null); }} /> : null}

@@ -125,6 +125,7 @@ func (s *Service) ProjectUsers(ctx context.Context, hash [32]byte, ids []int64) 
 	}
 	out := make(map[int64]UserProjection, len(ids))
 	resources := make(map[int64]string, len(ids))
+	localExpected := make(map[int64]bool, len(ids))
 	e := s.shortTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		actor, e := s.actorTx(ctx, tx, hash)
 		if e != nil {
@@ -178,7 +179,8 @@ func (s *Service) ProjectUsers(ctx context.Context, hash [32]byte, ids []int64) 
  AND (d.expiry_at IS NULL OR d.expiry_at=(s.policy->>'expiry_at')::timestamptz),false),
  EXISTS(SELECT 1 FROM wireguard_accounting_gaps g WHERE g.user_id=s.resource_id AND g.status='unresolved'),
  s.resource_id::text, COALESCE(ot.upload_bytes,0), COALESCE(ot.download_bytes,0),
- ut.upload_bytes, ut.download_bytes, lp.upload_bytes IS NOT NULL
+ ut.upload_bytes, ut.download_bytes, lp.upload_bytes IS NOT NULL,
+ EXISTS(SELECT 1 FROM user_assignments g JOIN user_locations l ON l.node_id=g.node_id WHERE g.resource_id=s.resource_id AND l.is_main)
  FROM selected s LEFT JOIN a ON a.user_id=s.resource_id LEFT JOIN accounting_protocol_totals t ON t.user_id=s.resource_id AND t.protocol='wireguard'
  LEFT JOIN accounting_user_totals ut ON ut.user_id=s.resource_id
  LEFT JOIN accounting_protocol_totals ot ON ot.user_id=s.resource_id AND ot.protocol='openvpn'
@@ -191,12 +193,12 @@ func (s *Service) ProjectUsers(ctx context.Context, hash [32]byte, ids []int64) 
 		for rows.Next() {
 			var id, storedUp, storedDown int64
 			var resource string
-			var deleted, gap, l2tpRecorded bool
+			var deleted, gap, l2tpRecorded, expectsLocal bool
 			var userUp, userDown *int64
 			var cutUp, cutDown, lateUp, lateDown *int64
 			var policy policyProjectionRow
 			v := UserProjection{Usage: WireGuardUsage{State: "unknown"}, Sync: []WireGuardSync{}}
-			if e = rows.Scan(&id, &v.Usage.UploadBytes, &v.Usage.DownloadBytes, &v.Usage.AccountedAt, &cutUp, &cutDown, &lateUp, &lateDown, &v.AccountRevision, &deleted, &policy.revision, &policy.mode, &policy.days, &policy.at, &policy.anchor, &policy.deadline, &policy.epoch, &policy.first, &policy.matches, &gap, &resource, &storedUp, &storedDown, &userUp, &userDown, &l2tpRecorded); e != nil {
+			if e = rows.Scan(&id, &v.Usage.UploadBytes, &v.Usage.DownloadBytes, &v.Usage.AccountedAt, &cutUp, &cutDown, &lateUp, &lateDown, &v.AccountRevision, &deleted, &policy.revision, &policy.mode, &policy.days, &policy.at, &policy.anchor, &policy.deadline, &policy.epoch, &policy.first, &policy.matches, &gap, &resource, &storedUp, &storedDown, &userUp, &userDown, &l2tpRecorded, &expectsLocal); e != nil {
 				rows.Close()
 				return e
 			}
@@ -236,6 +238,7 @@ func (s *Service) ProjectUsers(ctx context.Context, hash [32]byte, ids []int64) 
 			}
 			out[id] = v
 			resources[id] = resource
+			localExpected[id] = expectsLocal
 		}
 		e = rows.Err()
 		rows.Close()
@@ -243,7 +246,13 @@ func (s *Service) ProjectUsers(ctx context.Context, hash [32]byte, ids []int64) 
 			return e
 		}
 		for id, resource := range resources {
-			out[id] = s.addOcserv(s.addRemoteUsage(ctx, tx, resource, out[id]), resource)
+			v := out[id]
+			localIncomplete := localExpected[id] && (v.Usage.State == "unknown" || v.Usage.UploadBytes == nil || v.Usage.DownloadBytes == nil)
+			next, err := s.addRemoteUsageChecked(ctx, tx, resource, s.addOcserv(v, resource), localIncomplete)
+			if err != nil {
+				return err
+			}
+			out[id] = next
 		}
 		if len(out) != len(ids) {
 			return ErrNotFound
@@ -343,25 +352,32 @@ func (s *Service) addOcserv(v UserProjection, resource string) UserProjection {
 	return v
 }
 
-func (s *Service) addRemoteUsage(ctx context.Context, tx pgx.Tx, resource string, v UserProjection) UserProjection {
+func (s *Service) addRemoteUsageChecked(ctx context.Context, tx interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, resource string, v UserProjection, localIncomplete bool) (UserProjection, error) {
 	var up, down int64
-	var based bool
-	if tx.QueryRow(ctx, `SELECT COALESCE(SUM(GREATEST(0, r.upload_bytes - COALESCE(b.upload_bytes,0))),0)::bigint, COALESCE(SUM(GREATEST(0, r.download_bytes - COALESCE(b.download_bytes,0))),0)::bigint, EXISTS(SELECT 1 FROM remote_usage_baselines b WHERE b.user_id=$1::uuid) FROM remote_usage r JOIN user_accounts u ON u.resource_id=$1::uuid AND NOT u.deleted AND (r.owner_id=u.resource_id OR (r.owner_id IS NULL AND r.username=u.username)) LEFT JOIN remote_usage_baselines b ON b.user_id=u.resource_id AND b.node_id=r.node_id`, resource).Scan(&up, &down, &based) != nil {
+	var established bool
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(GREATEST(0, r.upload_bytes - COALESCE(b.upload_bytes,0))),0)::bigint, COALESCE(SUM(GREATEST(0, r.download_bytes - COALESCE(b.download_bytes,0))),0)::bigint, COUNT(*) > 0 OR EXISTS(SELECT 1 FROM remote_usage_baselines b WHERE b.user_id=$1::uuid) FROM remote_usage r JOIN user_accounts u ON u.resource_id=$1::uuid AND NOT u.deleted AND (r.owner_id=u.resource_id OR (r.owner_id IS NULL AND r.username=u.username)) LEFT JOIN remote_usage_baselines b ON b.user_id=u.resource_id AND b.node_id=r.node_id`, resource).Scan(&up, &down, &established); err != nil {
+		return UserProjection{}, err
+	}
+	return mergeRemoteContribution(v, up, down, established, localIncomplete, time.Now().UTC()), nil
+}
+
+func mergeRemoteContribution(v UserProjection, up, down int64, established, localIncomplete bool, now time.Time) UserProjection {
+	if !established {
 		return v
 	}
-	if up == 0 && down == 0 && !based {
-		return v
-	}
-	if up == 0 && down == 0 && v.Usage.UploadBytes != nil && v.Usage.DownloadBytes != nil && v.Usage.State != "unknown" {
+	if localIncomplete || up < 0 || down < 0 {
+		v.Usage = WireGuardUsage{State: "unknown"}
 		return v
 	}
 	if up == 0 && down == 0 {
-		zero := int64(0)
-		now := time.Now().UTC()
-		v.Usage = WireGuardUsage{State: "accounted", UploadBytes: &zero, DownloadBytes: &zero, AccountedAt: &now}
+		if v.Usage.UploadBytes == nil || v.Usage.DownloadBytes == nil || v.Usage.State == "unknown" {
+			v.Usage = WireGuardUsage{State: "accounted", UploadBytes: &up, DownloadBytes: &down, AccountedAt: &now}
+		}
 		return v
 	}
-	return mergeRemoteUsage(v, up, down, time.Now().UTC())
+	return mergeRemoteUsage(v, up, down, now)
 }
 
 func mergeRemoteUsage(v UserProjection, up, down int64, now time.Time) UserProjection {
@@ -370,6 +386,10 @@ func mergeRemoteUsage(v UserProjection, up, down int64, now time.Time) UserProje
 	}
 	if v.Usage.UploadBytes == nil || v.Usage.DownloadBytes == nil || v.Usage.State == "unknown" {
 		v.Usage = WireGuardUsage{State: "accounted", UploadBytes: &up, DownloadBytes: &down, AccountedAt: &now}
+		return v
+	}
+	if *v.Usage.UploadBytes > math.MaxInt64-up || *v.Usage.DownloadBytes > math.MaxInt64-down {
+		v.Usage = WireGuardUsage{State: "unknown"}
 		return v
 	}
 	sumUp := *v.Usage.UploadBytes + up

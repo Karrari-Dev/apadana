@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash"
 	"maps"
@@ -176,24 +177,24 @@ func syncAccountsFor(ctx context.Context, cfg Config, accounts []desiredAccount,
 	if err = savePeers(peers); err != nil {
 		return err
 	}
+	var writeOpenVPN, writeAnyConnect, writeL2TP func() error
 	if cfg.selected("openvpn") {
-		if err = writeOpenVPNAuth(auth); err != nil {
-			return err
-		}
+		writeOpenVPN = func() error { return writeOpenVPNAuth(auth) }
 	}
 	if cfg.selected("anyconnect") {
-		if err = writeOcservPasswords(passwd); err != nil {
-			return err
-		}
+		writeAnyConnect = func() error { return writeOcservPasswords(passwd) }
 	}
 	if cfg.selected("l2tp") {
-		body := ""
-		if len(chap) > 0 {
-			body = strings.Join(chap, "\n") + "\n"
+		writeL2TP = func() error {
+			body := ""
+			if len(chap) > 0 {
+				body = strings.Join(chap, "\n") + "\n"
+			}
+			return publishNodeChap(body)
 		}
-		if err = publishNodeChap(body); err != nil {
-			return err
-		}
+	}
+	if err = refreshProtocolFiles(writeOpenVPN, writeAnyConnect, writeL2TP); err != nil {
+		return err
 	}
 	_ = writeChanged(filepath.Join(stateDir, "limits.txt"), []byte(strings.Join(limits, "\n")+"\n"), 0644)
 	enforceWireGuardWith(ctx, newToolReads())
@@ -749,6 +750,22 @@ func removeAbsentClients(kept map[string]bool) {
 	}
 }
 
+func refreshProtocolFiles(openvpn, anyconnect, l2tp func() error) error {
+	var failures []error
+	for _, item := range []struct {
+		name  string
+		write func() error
+	}{
+		{"openvpn", openvpn},
+		{"anyconnect", anyconnect},
+		{"l2tp", l2tp},
+	} {
+		if item.write != nil && item.write() != nil {
+			failures = append(failures, fmt.Errorf("%s account files could not be refreshed", item.name))
+		}
+	}
+	return errors.Join(failures...)
+}
 func writeOpenVPNAuth(rows []string) error {
 	dir := filepath.Join(stateDir, "openvpn")
 	if err := os.MkdirAll(dir, 0700); err != nil {
