@@ -139,6 +139,7 @@ func Run(ctx context.Context, cfg Config) (result error) {
 	if err != nil {
 		return roleError(ctx, ErrRuntime)
 	}
+	executor.SetConnectionSeatCheck(wireGuardSeatApproved)
 	server, err := wgipc.NewServer(v.config.NodeID, authority, executor, material, j)
 	if err != nil {
 		return ErrRuntime
