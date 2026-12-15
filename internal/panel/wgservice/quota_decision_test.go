@@ -71,8 +71,8 @@ func TestQuotaMarkAndExpiry(t *testing.T) {
 		t.Fatal("a volume reset cleared a reseller hold")
 	}
 	active, suspended = resumeAfterReset(false, false, false, false)
-	if !active || suspended {
-		t.Fatal("a reset left an open-dated account off")
+	if active || suspended {
+		t.Fatal("a traffic reset turned a manually disabled account on")
 	}
 }
 
