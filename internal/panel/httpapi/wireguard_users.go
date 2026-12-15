@@ -417,7 +417,7 @@ func (h *wireGuardUsersHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 		h.respondAccount(w, ctx, proof.hash, result.Account, 201, true, result.Replay)
 		return
 	}
-	result, err := h.service.Change(ctx, proof.hash, op, id, revision, input)
+	result, err := h.service.ChangeIfCurrent(ctx, proof.hash, op, id, revision, input)
 	if err != nil {
 		writeWGUsersFailure(w, err)
 		return

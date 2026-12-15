@@ -1317,6 +1317,14 @@ func (s *Service) mutate(ctx context.Context, hash [32]byte, request mutationReq
 	return result, nil
 }
 func (s *Service) Change(ctx context.Context, hash [32]byte, op string, id, expectedRevision int64, input ChangeInput) (MutationResult, error) {
+	return s.change(ctx, hash, op, id, expectedRevision, input, false)
+}
+
+func (s *Service) ChangeIfCurrent(ctx context.Context, hash [32]byte, op string, id, expectedRevision int64, input ChangeInput) (MutationResult, error) {
+	return s.change(ctx, hash, op, id, expectedRevision, input, true)
+}
+
+func (s *Service) change(ctx context.Context, hash [32]byte, op string, id, expectedRevision int64, input ChangeInput, strict bool) (MutationResult, error) {
 	if err := s.ready(ctx, hash); err != nil {
 		return MutationResult{}, err
 	}
@@ -1353,7 +1361,7 @@ func (s *Service) Change(ctx context.Context, hash [32]byte, op string, id, expe
 			deadline = time.Now().Add(changeSettleWait)
 		}
 		next, stored, rebaseErr := s.latestRevision(ctx, op, id)
-		if rebaseErr != nil || !stored && next < revision {
+		if rebaseErr != nil || !stored && (next < revision || strict && next != expectedRevision) {
 			return result, err
 		}
 		if next != revision || deferred && request.deferred != deferred {
