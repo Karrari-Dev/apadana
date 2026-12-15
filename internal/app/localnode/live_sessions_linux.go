@@ -200,6 +200,7 @@ func collectLive(ctx context.Context) []sessionview.Row {
 	for _, row := range liveFiles("/var/lib/apadana/l2tp/live", "l2tp_ipsec") {
 		call, ok := l2tp.RecordedCall(row.Subject, row.ID)
 		if !ok {
+			l2tp.ClearExitedLiveMarker(row.Subject, row.ID)
 			continue
 		}
 		row.IP, row.Up, row.Down = call.Peer, call.Received, call.Sent
