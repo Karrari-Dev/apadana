@@ -34,6 +34,17 @@ func (s *Service) ResetUsage(ctx context.Context, hash [32]byte, period string, 
 	if account.Deleted || !command.ValidID(account.ResourceID) {
 		return MutationResult{}, ErrNotFound
 	}
+	var resetOwner string
+	err = s.pool.QueryRow(ctx, `SELECT user_id::text FROM usage_reset_fences WHERE operation_id=$1::uuid`, period).Scan(&resetOwner)
+	if err == nil {
+		if resetOwner != account.ResourceID {
+			return MutationResult{}, ErrConflict
+		}
+		return MutationResult{Account: account, Replay: true}, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return MutationResult{}, serviceError(ctx, err)
+	}
 	if account.Revision != expectedRevision {
 		return MutationResult{}, ErrConflict
 	}

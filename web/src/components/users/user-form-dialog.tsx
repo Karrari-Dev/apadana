@@ -75,6 +75,7 @@ type FormValidationMessages = {
   volumeExceedsRemaining: string;
   leftoverUnlimited: string;
   speedExceedsCap: string;
+  speedBelowPrecision: string;
   speedExceedsMax: string;
   passwordShape: string;
   maxConnections: string;
@@ -233,7 +234,13 @@ function buildSchema(
     }
 
     const requested = speedToApiPayload(data.speed_limit_value, data.speed_limit_unit).speed_limit_kbps;
-    if (requested != null && requested > MAX_SPEED_LIMIT_KBPS) {
+    if ((data.speed_limit_value ?? 0) > 0 && requested == null) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: msg.speedBelowPrecision,
+        path: ["speed_limit_value"],
+      });
+    } else if (requested != null && requested > MAX_SPEED_LIMIT_KBPS) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: msg.speedExceedsMax,
@@ -502,6 +509,7 @@ export function UserFormDialog({
       speedExceedsCap: t("users.form.validation.speedExceedsCap", {
         limit: maxSpeedKbps == null ? "—" : formatSpeedLimit(maxSpeedKbps),
       }),
+      speedBelowPrecision: t("resellers.invalidSpeedLimit"),
       speedExceedsMax: t("users.form.validation.speedExceedsMax", {
         limit: formatSpeedLimit(MAX_SPEED_LIMIT_KBPS),
       }),

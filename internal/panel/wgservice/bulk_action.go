@@ -46,12 +46,14 @@ type BulkFault struct {
 }
 
 type bulkSubject struct {
-	Name   string
-	Active bool
-	Volume *int64
-	Usage  int64
-	Known  bool
-	Expiry *time.Time
+	Name                string
+	Active              bool
+	Volume              *int64
+	Usage               int64
+	Known               bool
+	Expiry              *time.Time
+	UnlimitedExpiry     bool
+	WaitingFirstUseDays *int64
 }
 
 type bulkPlan struct {
@@ -177,6 +179,16 @@ func planBulk(s bulkSubject, action string, days int, volume int64, volumeSet bo
 	case "extend_expiry_days":
 		if days < 1 || days > 3650 {
 			return bulkPlan{}, ErrInvalid
+		}
+		if s.UnlimitedExpiry {
+			return bulkPlan{Kind: "unchanged"}, nil
+		}
+		if s.WaitingFirstUseDays != nil {
+			if *s.WaitingFirstUseDays < 1 || *s.WaitingFirstUseDays > 3650-int64(days) {
+				return bulkPlan{}, ErrInvalid
+			}
+			total := *s.WaitingFirstUseDays + int64(days)
+			return bulkPlan{Kind: "change", ExpiryType: "first_connection", Days: &total, TouchExpiry: true}, nil
 		}
 		anchor := now.UTC()
 		if s.Expiry != nil && s.Expiry.After(now) {
@@ -362,7 +374,11 @@ func (s *Service) StartBulkAction(ctx context.Context, hash [32]byte, in BulkReq
 		return BulkStarted{}, serviceError(ctx, err)
 	}
 	if scope == "selected" {
+		requested := len(ids)
 		ids, err = s.users.BulkOwnedIDs(ctx, owner, ids)
+		if err == nil && len(ids) != requested {
+			return BulkStarted{}, ErrConflict
+		}
 	} else {
 		ids, err = s.users.BulkScopeIDs(ctx, owner, scope, bulkScopeLimit)
 	}
