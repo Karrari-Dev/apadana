@@ -499,7 +499,7 @@ func authScript(db, mark string) ([]byte, error) {
 }
 
 func connectScript(dir string) string {
-	return `#!/bin/sh
+	script := `#!/bin/sh
 set -eu
 cn=${common_name:-${X509_0_CN:-}}
 case "$cn" in
@@ -575,10 +575,20 @@ chmod 0600 "$live/$ip"
 fresh
 exit 0
 `
+	if dir == "/var/lib/apadana/openvpn" {
+		script = strings.Replace(script, "cfg=/etc/apadana/panel-api.json\nif [ ! -x \"$panel\" ] || [ ! -f \"$cfg\" ]; then", "if [ ! -x \"$panel\" ]; then", 1)
+		script = strings.Replace(script, `runuser -u apadana -- "$panel" seat hold --config "$cfg" "$name" openvpn "$token"`, `"$panel" openvpn-seat hold "$name" "$token"`, 1)
+	}
+	return script
 }
 
 func disconnectScript(dir string) string {
-	return "#!/bin/sh\nset -eu\ncn=${common_name:-${X509_0_CN:-}}\nip=${ifconfig_pool_remote_ip:-}\ncase \"$cn\" in\n[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;\n*) exit 0 ;;\nesac\ncase \"$ip\" in\n*.*.*.*) ;;\n*) exit 0 ;;\nesac\ncase \"$ip\" in\n*[!0-9.]*|.*|*.|*.*.*.*.*) exit 0 ;;\nesac\nup=${bytes_received:-}\ndown=${bytes_sent:-}\ncase \"$up\" in ''|*[!0-9]*) up= ;; esac\ncase \"$down\" in ''|*[!0-9]*) down= ;; esac\ntoken=$(printf '%s' \"$ip\" | tr '.' 'x')\nwhen=${time_unix:-}\ncase \"$when\" in ''|*[!0-9]*) when= ;; esac\nif [ -n \"$up\" ] && [ -n \"$down\" ] && [ -n \"$when\" ]; then\nmkdir -p '" + dir + "/final/'\"$cn\"\nprintf '%s %s\\n' \"$up\" \"$down\" > '" + dir + "/final/'\"$cn/.$when-$token\"\nchmod 0600 '" + dir + "/final/'\"$cn/.$when-$token\"\nmv -f '" + dir + "/final/'\"$cn/.$when-$token\" '" + dir + "/final/'\"$cn/$when-$token\"\nfi\nrm -f '" + dir + "/live/'\"$cn/$ip\"\nrm -f '" + dir + "/fresh/'\"$ip\"\nname=$(awk -v cn=\"$cn\" '$1==cn {print $2; exit}' '" + dir + "/names' 2>/dev/null || true)\ncase \"$name\" in\n*[!A-Za-z0-9_-]*|\"\") name=\"\" ;;\nesac\nif [ -n \"$name\" ] && [ -x /opt/apadana/bin/apadana-panel ] && [ -f /etc/apadana/panel-api.json ]; then\nrunuser -u apadana -- /opt/apadana/bin/apadana-panel seat drop --config /etc/apadana/panel-api.json \"$name\" openvpn \"$token\" || true\nfi\nexit 0\n"
+	script := "#!/bin/sh\nset -eu\ncn=${common_name:-${X509_0_CN:-}}\nip=${ifconfig_pool_remote_ip:-}\ncase \"$cn\" in\n[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;\n*) exit 0 ;;\nesac\ncase \"$ip\" in\n*.*.*.*) ;;\n*) exit 0 ;;\nesac\ncase \"$ip\" in\n*[!0-9.]*|.*|*.|*.*.*.*.*) exit 0 ;;\nesac\nup=${bytes_received:-}\ndown=${bytes_sent:-}\ncase \"$up\" in ''|*[!0-9]*) up= ;; esac\ncase \"$down\" in ''|*[!0-9]*) down= ;; esac\ntoken=$(printf '%s' \"$ip\" | tr '.' 'x')\nwhen=${time_unix:-}\ncase \"$when\" in ''|*[!0-9]*) when= ;; esac\nif [ -n \"$up\" ] && [ -n \"$down\" ] && [ -n \"$when\" ]; then\nmkdir -p '" + dir + "/final/'\"$cn\"\nprintf '%s %s\\n' \"$up\" \"$down\" > '" + dir + "/final/'\"$cn/.$when-$token\"\nchmod 0600 '" + dir + "/final/'\"$cn/.$when-$token\"\nmv -f '" + dir + "/final/'\"$cn/.$when-$token\" '" + dir + "/final/'\"$cn/$when-$token\"\nfi\nrm -f '" + dir + "/live/'\"$cn/$ip\"\nrm -f '" + dir + "/fresh/'\"$ip\"\nname=$(awk -v cn=\"$cn\" '$1==cn {print $2; exit}' '" + dir + "/names' 2>/dev/null || true)\ncase \"$name\" in\n*[!A-Za-z0-9_-]*|\"\") name=\"\" ;;\nesac\nif [ -n \"$name\" ] && [ -x /opt/apadana/bin/apadana-panel ] && [ -f /etc/apadana/panel-api.json ]; then\nrunuser -u apadana -- /opt/apadana/bin/apadana-panel seat drop --config /etc/apadana/panel-api.json \"$name\" openvpn \"$token\" || true\nfi\nexit 0\n"
+	if dir == "/var/lib/apadana/openvpn" {
+		script = strings.Replace(script, ` && [ -f /etc/apadana/panel-api.json ]`, "", 1)
+		script = strings.Replace(script, `runuser -u apadana -- /opt/apadana/bin/apadana-panel seat drop --config /etc/apadana/panel-api.json "$name" openvpn "$token"`, `/opt/apadana/bin/apadana-panel openvpn-seat drop "$name" "$token"`, 1)
+	}
+	return script
 }
 
 func writeConnectionCap(dir, name string, cap *int64) error {
