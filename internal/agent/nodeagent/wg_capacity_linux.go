@@ -6,6 +6,7 @@ type wireCapacityState struct {
 	room    map[string]int
 	waiting map[string]string
 	handshake map[string]int64
+	retriedAt map[string]int64
 }
 
 func (s *wireCapacityState) recover(peers, slots []sessioncount.Peer, raw map[string]sessioncount.Sample, others map[string]int, blocked map[string]bool, now int64) ([]sessioncount.Peer, map[string]bool) {
@@ -32,10 +33,13 @@ func (s *wireCapacityState) recover(peers, slots []sessioncount.Peer, raw map[st
 		if room[p.User] == 0 || s.waiting[p.Key] != p.User || !wireCapacityEligible(p, sample, blocked, now) {
 			continue
 		}
-		if !growth[p.User] && sample.Handshake <= s.handshake[p.Key] {
+		recentDeniedHandshake := now-sample.Handshake <= sessioncount.OnlineSeconds &&
+			now-s.retriedAt[p.Key] >= 3
+		if !growth[p.User] && sample.Handshake <= s.handshake[p.Key] && !recentDeniedHandshake {
 			continue
 		}
 		s.handshake[p.Key] = sample.Handshake
+		s.retriedAt[p.Key] = now
 		if !selected[p.Key] {
 			if used[p.User] >= room[p.User] {
 				continue
@@ -57,6 +61,7 @@ func (s *wireCapacityState) remember(peers, holds []sessioncount.Peer, raw map[s
 	}
 	next := map[string]string{}
 	handshakes := map[string]int64{}
+	retried := map[string]int64{}
 	for _, p := range peers {
 		if held[p.Key] || !wireCapacityEligible(p, raw[p.Key], blocked, now) {
 			continue
@@ -64,13 +69,16 @@ func (s *wireCapacityState) remember(peers, holds []sessioncount.Peer, raw map[s
 		if denied[p.Key] || s.waiting[p.Key] == p.User {
 			next[p.Key] = p.User
 			handshakes[p.Key] = s.handshake[p.Key]
+			retried[p.Key] = s.retriedAt[p.Key]
 			if denied[p.Key] {
 				handshakes[p.Key] = raw[p.Key].Handshake
+				retried[p.Key] = now
 			}
 		}
 	}
 	s.waiting = next
 	s.handshake = handshakes
+	s.retriedAt = retried
 }
 
 func wireCapacityRoom(peers []sessioncount.Peer, others map[string]int) map[string]int {
