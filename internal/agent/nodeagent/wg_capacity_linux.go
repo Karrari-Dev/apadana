@@ -2,9 +2,13 @@ package nodeagent
 
 import "apadana.local/apadana/internal/protocols/sessioncount"
 
+// A pending admission can outlast the short live-session window while the
+// panel finishes releasing the previous protocol's reservation.
+const wireCapacityRetryWindowSeconds = 35
+
 type wireCapacityState struct {
-	room    map[string]int
-	waiting map[string]string
+	room      map[string]int
+	waiting   map[string]string
 	handshake map[string]int64
 	retriedAt map[string]int64
 }
@@ -33,7 +37,7 @@ func (s *wireCapacityState) recover(peers, slots []sessioncount.Peer, raw map[st
 		if room[p.User] == 0 || s.waiting[p.Key] != p.User || !wireCapacityEligible(p, sample, blocked, now) {
 			continue
 		}
-		recentDeniedHandshake := now-sample.Handshake <= sessioncount.OnlineSeconds &&
+		recentDeniedHandshake := now-sample.Handshake <= wireCapacityRetryWindowSeconds &&
 			now-s.retriedAt[p.Key] >= 3
 		if !growth[p.User] && sample.Handshake <= s.handshake[p.Key] && !recentDeniedHandshake {
 			continue

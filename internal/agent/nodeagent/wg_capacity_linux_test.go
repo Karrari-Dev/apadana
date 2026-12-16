@@ -21,7 +21,11 @@ func TestWireGuardCapacityRecoveryRetriesSameRecentHandshakeAfterCentralDenial(t
 	if slots, retry := state.recover(peers, nil, raw, nil, nil, now+3); len(slots) != 1 || !retry[peer.Key] {
 		t.Fatal("recent denied handshake was not reconsidered")
 	}
-	if _, retry := state.recover(peers, nil, raw, nil, nil, now+11); len(retry) != 0 {
+	state.remember(peers, nil, raw, nil, map[string]bool{peer.Key: true}, now+3)
+	if slots, retry := state.recover(peers, nil, raw, nil, nil, now+17); len(slots) != 1 || !retry[peer.Key] {
+		t.Fatal("central release after the live window stranded the waiting handshake")
+	}
+	if _, retry := state.recover(peers, nil, raw, nil, nil, now+36); len(retry) != 0 {
 		t.Fatal("quiet handshake could still reclaim capacity")
 	}
 }
