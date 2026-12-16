@@ -7,6 +7,26 @@ import (
 	"apadana.local/apadana/internal/protocols/sessioncount"
 )
 
+func TestWireGuardCapacityRecoveryRetriesFreshHandshakeWithRoomAlreadyFree(t *testing.T) {
+	const now = 1000
+	peer := sessioncount.Peer{Key: "waiting", User: "first", Cap: 1}
+	peers := []sessioncount.Peer{peer}
+	raw := map[string]sessioncount.Sample{peer.Key: {Handshake: now, Endpoint: true}}
+	state := wireCapacityState{}
+	state.recover(peers, nil, raw, nil, nil, now)
+	state.remember(peers, nil, raw, nil, map[string]bool{peer.Key: true}, now)
+	if _, retry := state.recover(peers, nil, raw, nil, nil, now+1); len(retry) != 0 {
+		t.Fatal("old handshake retried")
+	}
+	raw[peer.Key] = sessioncount.Sample{Handshake: now + 2, Endpoint: true}
+	if slots, retry := state.recover(peers, nil, raw, nil, nil, now+2); len(slots) != 1 || !retry[peer.Key] {
+		t.Fatal("fresh handshake did not retry after capacity was freed")
+	}
+	if _, retry := state.recover(peers, nil, raw, nil, nil, now+3); len(retry) != 0 {
+		t.Fatal("the same handshake retried again")
+	}
+}
+
 func TestWireGuardCapacityGrowthRetriesOnlyEligibleWaitingPeers(t *testing.T) {
 	const now = 1000
 	peers := []sessioncount.Peer{

@@ -5,6 +5,7 @@ import "apadana.local/apadana/internal/protocols/sessioncount"
 type wireCapacityState struct {
 	room    map[string]int
 	waiting map[string]string
+	handshake map[string]int64
 }
 
 func (s *wireCapacityState) recover(peers, slots []sessioncount.Peer, raw map[string]sessioncount.Sample, others map[string]int, blocked map[string]bool, now int64) ([]sessioncount.Peer, map[string]bool) {
@@ -16,7 +17,7 @@ func (s *wireCapacityState) recover(peers, slots []sessioncount.Peer, raw map[st
 		}
 	}
 	s.room = room
-	if len(growth) == 0 || len(s.waiting) == 0 {
+	if len(s.waiting) == 0 {
 		return slots, nil
 	}
 	selected := map[string]bool{}
@@ -28,9 +29,13 @@ func (s *wireCapacityState) recover(peers, slots []sessioncount.Peer, raw map[st
 	retry := map[string]bool{}
 	for _, p := range peers {
 		sample := raw[p.Key]
-		if !growth[p.User] || s.waiting[p.Key] != p.User || !wireCapacityEligible(p, sample, blocked, now) {
+		if room[p.User] == 0 || s.waiting[p.Key] != p.User || !wireCapacityEligible(p, sample, blocked, now) {
 			continue
 		}
+		if !growth[p.User] && sample.Handshake <= s.handshake[p.Key] {
+			continue
+		}
+		s.handshake[p.Key] = sample.Handshake
 		if !selected[p.Key] {
 			if used[p.User] >= room[p.User] {
 				continue
@@ -51,15 +56,21 @@ func (s *wireCapacityState) remember(peers, holds []sessioncount.Peer, raw map[s
 		held[p.Key] = true
 	}
 	next := map[string]string{}
+	handshakes := map[string]int64{}
 	for _, p := range peers {
 		if held[p.Key] || !wireCapacityEligible(p, raw[p.Key], blocked, now) {
 			continue
 		}
 		if denied[p.Key] || s.waiting[p.Key] == p.User {
 			next[p.Key] = p.User
+			handshakes[p.Key] = s.handshake[p.Key]
+			if denied[p.Key] {
+				handshakes[p.Key] = raw[p.Key].Handshake
+			}
 		}
 	}
 	s.waiting = next
+	s.handshake = handshakes
 }
 
 func wireCapacityRoom(peers []sessioncount.Peer, others map[string]int) map[string]int {
