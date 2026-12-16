@@ -8,6 +8,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/hex"
@@ -373,6 +374,18 @@ func Start(dir string, port int) (*Running, error) {
 	if err != nil || !runnableDirectory(dir) {
 		return nil, ErrDaemon
 	}
+	conf, err := os.ReadFile(filepath.Join(dir, "ocserv.conf"))
+	if err != nil {
+		return nil, ErrDaemon
+	}
+	cert, err := os.ReadFile(filepath.Join(dir, "server.crt"))
+	if err != nil {
+		return nil, ErrDaemon
+	}
+	leaf, err := listenerCertificate(cert)
+	if err != nil {
+		return nil, err
+	}
 	logFile, err := os.OpenFile(filepath.Join(dir, "ocserv.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {
 		return nil, ErrDaemon
@@ -391,7 +404,10 @@ func Start(dir string, port int) (*Running, error) {
 		logFile.Close()
 		return nil, ErrDaemon
 	}
-	running := &Running{cmd: cmd, done: make(chan struct{}), dir: dir, port: port}
+	running := &Running{
+		cmd: cmd, done: make(chan struct{}), dir: dir, port: port,
+		loadedConf: fileSum(conf), loadedCert: fileSum(cert),
+	}
 	go daemonlog.Cap(logFile, daemonlog.Limit, daemonlog.Every, running.done)
 	go func() {
 		_ = cmd.Wait()
@@ -405,13 +421,11 @@ func Start(dir string, port int) (*Running, error) {
 			return nil, ErrDaemon
 		default:
 		}
-		conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 200*time.Millisecond)
-		if err == nil {
-			conn.Close()
-			if _, statErr := os.Stat(filepath.Join(dir, "occtl.sock")); statErr == nil {
-				running.noteLoaded()
+		if _, statErr := os.Stat(filepath.Join(dir, "occtl.sock")); statErr == nil {
+			if running.waitForCertificate(leaf, deadline) {
 				return running, nil
 			}
+			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -419,12 +433,60 @@ func Start(dir string, port int) (*Running, error) {
 	return nil, ErrDaemon
 }
 
-func (r *Running) noteLoaded() {
-	conf, _ := os.ReadFile(filepath.Join(r.dir, "ocserv.conf"))
-	cert, _ := os.ReadFile(filepath.Join(r.dir, "server.crt"))
-	r.loadedMu.Lock()
-	r.loadedConf, r.loadedCert = fileSum(conf), fileSum(cert)
-	r.loadedMu.Unlock()
+func listenerCertificate(cert []byte) (*x509.Certificate, error) {
+	block, _ := pem.Decode(cert)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return nil, ErrDaemon
+	}
+	leaf, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return nil, ErrDaemon
+	}
+	return leaf, nil
+}
+
+func (r *Running) waitForCertificate(leaf *x509.Certificate, deadline time.Time) bool {
+	roots := x509.NewCertPool()
+	roots.AddCert(leaf)
+	config := &tls.Config{RootCAs: roots, ServerName: "127.0.0.1", MinVersion: tls.VersionTLS12}
+	address := net.JoinHostPort("127.0.0.1", strconv.Itoa(r.port))
+	for time.Now().Before(deadline) {
+		select {
+		case <-r.done:
+			return false
+		default:
+		}
+		dialer := &net.Dialer{Deadline: deadline, Timeout: 250 * time.Millisecond}
+		conn, err := tls.DialWithDialer(dialer, "tcp", address, config)
+		if err == nil {
+			peer := conn.ConnectionState().PeerCertificates
+			_ = conn.Close()
+			if len(peer) != 0 && leaf.Equal(peer[0]) {
+				return true
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return false
+}
+
+func (r *Running) markCertificateChanged() error {
+	// ocserv compares file timestamps with the load time at whole-second precision.
+	nextSecond := time.Now().Truncate(time.Second).Add(time.Second)
+	timer := time.NewTimer(time.Until(nextSecond))
+	defer timer.Stop()
+	select {
+	case <-r.done:
+		return ErrDaemon
+	case <-timer.C:
+	}
+	now := time.Now()
+	for _, name := range []string{"server.key", "server.crt"} {
+		if err := os.Chtimes(filepath.Join(r.dir, name), now, now); err != nil {
+			return ErrDaemon
+		}
+	}
+	return nil
 }
 
 func fileSum(body []byte) string {
@@ -436,6 +498,13 @@ func (r *Running) ReloadIfStale() error {
 	if r == nil || r.cmd == nil || r.cmd.Process == nil {
 		return ErrDaemon
 	}
+	r.loadedMu.Lock()
+	defer r.loadedMu.Unlock()
+	select {
+	case <-r.done:
+		return ErrDaemon
+	default:
+	}
 	conf, err := os.ReadFile(filepath.Join(r.dir, "ocserv.conf"))
 	if err != nil {
 		return ErrDaemon
@@ -445,12 +514,23 @@ func (r *Running) ReloadIfStale() error {
 		return ErrDaemon
 	}
 	confSum, certSum := fileSum(conf), fileSum(cert)
-	r.loadedMu.Lock()
-	defer r.loadedMu.Unlock()
 	if r.loadedConf == confSum && r.loadedCert == certSum {
 		return nil
 	}
-	if err = syscall.Kill(-r.cmd.Process.Pid, syscall.SIGHUP); err != nil {
+	var leaf *x509.Certificate
+	if r.loadedCert != certSum {
+		leaf, err = listenerCertificate(cert)
+		if err != nil {
+			return err
+		}
+		if err = r.markCertificateChanged(); err != nil {
+			return err
+		}
+	}
+	if err = r.cmd.Process.Signal(syscall.SIGHUP); err != nil {
+		return ErrDaemon
+	}
+	if leaf != nil && !r.waitForCertificate(leaf, time.Now().Add(5*time.Second)) {
 		return ErrDaemon
 	}
 	r.loadedConf, r.loadedCert = confSum, certSum

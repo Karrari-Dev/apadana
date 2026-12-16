@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"apadana.local/apadana/internal/agent/wgipc"
@@ -17,6 +18,8 @@ import (
 	"apadana.local/apadana/internal/protocols/ocserv"
 	"apadana.local/apadana/internal/protocols/sessioncount"
 )
+
+var ocservLifecycleMu sync.Mutex
 
 func superviseOcserv(ctx context.Context, journal string) {
 	if ctx == nil || ctx.Err() != nil || os.Geteuid() != 0 {
@@ -36,6 +39,8 @@ func superviseOcserv(ctx context.Context, journal string) {
 	failures := 0
 	lastErr := ""
 	start := func() error {
+		ocservLifecycleMu.Lock()
+		defer ocservLifecycleMu.Unlock()
 		next, err := ocservservice.Start(dir)
 		if err != nil {
 			ocservState.set("failed")
@@ -162,11 +167,13 @@ func enforceSupervisedOcserv(ctx context.Context, limits []wgipc.OcservLimit, pa
 }
 
 func applySupervisedOcservLogins(ctx context.Context, trust wgipc.OcservTrust) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	for i := range trust.Logins {
 		defer clear(trust.Logins[i].Password)
+	}
+	ocservLifecycleMu.Lock()
+	defer ocservLifecycleMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if !ocservReady(ocservservice.Directory) {
 		return wgipc.ErrOcservAbsent
@@ -184,9 +191,11 @@ func applySupervisedOcservLogins(ctx context.Context, trust wgipc.OcservTrust) e
 	}
 	err := ocserv.ApplyLogins(ocservservice.Directory, logins)
 	if err == nil {
-		if running, ok := ocservservice.Attached().(interface{ ReloadIfStale() error }); ok && running != nil {
-			err = running.ReloadIfStale()
+		running, ok := ocservservice.Attached().(interface{ ReloadIfStale() error })
+		if !ok || running == nil {
+			return wgipc.ErrUnavailable
 		}
+		err = running.ReloadIfStale()
 	}
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
