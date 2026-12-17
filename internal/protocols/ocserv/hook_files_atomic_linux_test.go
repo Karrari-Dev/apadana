@@ -21,6 +21,31 @@ func TestUncappedCiscoConnectionRecordsStart(t *testing.T) {
 	}
 }
 
+func TestRetireLoginAcceptsDaemonConfirmedAbsenceAndDiscardsOldUsage(t *testing.T) {
+	dir := t.TempDir()
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	tool := "#!/bin/sh\ncase \"$*\" in *' disconnect user '*) echo \"could not disconnect user '$5'\"; exit 1 ;; esac\nprintf '[]\\n'\n"
+	if err := os.WriteFile(filepath.Join(bin, "occtl"), []byte(tool), 0700); err != nil {
+		t.Fatal(err)
+	}
+	old := []usageRow{{name: "alice", id: "42", upload: 64}, {name: "other", id: "43", download: 78}}
+	if err := saveUsage(dir, map[string]int64{"alice": 1, "other": 1}, old); err != nil {
+		t.Fatal(err)
+	}
+	r := &Running{dir: dir}
+	if err := r.RetireLogin("alice"); err != nil {
+		t.Fatal(err)
+	}
+	seq, rows, err := loadUsage(dir)
+	if err != nil || len(rows) != 1 || rows[0] != old[1] || seq["alice"] != 0 || seq["other"] != 1 {
+		t.Fatalf("retirement did not preserve unrelated usage: %v %v %v", seq, rows, err)
+	}
+	if err := r.RetireLogin("alice"); err != nil {
+		t.Fatalf("repeated retirement failed: %v", err)
+	}
+}
+
 func fileInode(t *testing.T, path string) uint64 {
 	t.Helper()
 	info, err := os.Stat(path)

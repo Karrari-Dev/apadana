@@ -134,16 +134,29 @@ func enforceSupervisedOcserv(ctx context.Context, limits []wgipc.OcservLimit, pa
 		}
 		return wgipc.ErrOcservAbsent
 	}
-	accounts := make([]ocservaccess.Account, len(limits))
-	for i, limit := range limits {
-		accounts[i] = ocservaccess.Account{Name: limit.Name, Enabled: true, Active: true, Speed: limit.Speed, Limit: ocserv.Limit{
+	accounts := make([]ocservaccess.Account, 0, len(limits))
+	var retirementErr error
+	for _, limit := range limits {
+		if limit.Retire {
+			retirer, ok := session.(interface{ RetireLogin(string) error })
+			if !ok {
+				retirementErr = wgipc.ErrUnavailable
+			} else if err := retirer.RetireLogin(limit.Name); err != nil {
+				retirementErr = err
+			}
+			continue
+		}
+		accounts = append(accounts, ocservaccess.Account{Name: limit.Name, Enabled: true, Active: true, Speed: limit.Speed, Limit: ocserv.Limit{
 			Volume: limit.Volume, Connections: limit.Connections, Deadline: limit.Deadline, Now: limit.Now,
 			OtherUpload: limit.OtherUpload, OtherDownload: limit.OtherDownload,
 			CutoffUpload: limit.CutoffUpload, CutoffDownload: limit.CutoffDownload,
 			LateUpload: limit.LateUpload, LateDownload: limit.LateDownload,
-		}}
+		}})
 	}
 	err := ocservaccess.Enforce(ctx, session, accounts)
+	if err == nil {
+		err = retirementErr
+	}
 	if speeds, ok := session.(ocserv.SpeedLimiter); ok && ctx.Err() == nil && !closeOnlyOcserv(limits) {
 		rates := make([]ocserv.SpeedLimit, len(accounts))
 		for i, account := range accounts {

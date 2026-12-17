@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -72,6 +73,39 @@ func EnforceLimit(dir, name string, limit Limit) (accounting.Sample, bool, error
 		return accounting.Sample{}, false, err
 	}
 	return sample, true, nil
+}
+
+// RetireLogin removes name-keyed state after the login has been unpublished.
+func RetireLogin(dir, name string) error {
+	if !exactProductDir(dir) || !command.ValidLoginName(name) {
+		return ErrInvalid
+	}
+	if err := holdName(dir, name); err != nil {
+		return err
+	}
+	if err := signalRecordedCall(name); err != nil {
+		return err
+	}
+	if count, err := countLiveCalls(name); err != nil || count > 0 {
+		return ErrDaemon
+	}
+	rows, err := loadUsage(dir)
+	if err != nil {
+		return err
+	}
+	rows = slices.DeleteFunc(rows, func(row usageRow) bool { return row.name == name })
+	if err = saveUsage(dir, rows); err != nil {
+		return err
+	}
+	for _, directory := range []string{"final", "live", "calls"} {
+		if err = os.RemoveAll(filepath.Join(dir, directory, name)); err != nil {
+			return err
+		}
+	}
+	if err = publishConnectionCap(dir, name, nil); err != nil {
+		return err
+	}
+	return releaseName(dir, name)
 }
 
 func countLiveCalls(name string) (int, error) {

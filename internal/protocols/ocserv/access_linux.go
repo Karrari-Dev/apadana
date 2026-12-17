@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -275,12 +276,51 @@ func (r *Running) forgetUsers() {
 }
 
 func (r *Running) disconnect(name string) error {
-	defer r.forgetUsers()
 	out, err := r.occtl(false, "disconnect", "user", name)
+	r.forgetUsers()
 	if err == nil || bytes.Contains(out, []byte("user or ID not found")) {
 		return nil
 	}
+	// Some occtl versions report a generic nonzero exit for absent users.
+	// A fresh daemon listing is the confirmation, even when the message varies.
+	if present, readErr := r.sessionPresent(name); readErr == nil && !present {
+		return nil
+	}
 	return ErrDaemon
+}
+
+// RetireLogin removes name-keyed state after the login has been unpublished.
+func (r *Running) RetireLogin(name string) error {
+	if r == nil || !privateDir(r.dir) || !command.ValidLoginName(name) {
+		return ErrInvalid
+	}
+	if err := holdClient(r.dir, name); err != nil {
+		return err
+	}
+	if err := r.disconnect(name); err != nil {
+		return err
+	}
+	if present, err := r.sessionPresent(name); err != nil || present {
+		return ErrDaemon
+	}
+	seq, rows, err := loadUsage(r.dir)
+	if err != nil {
+		return err
+	}
+	delete(seq, name)
+	rows = slices.DeleteFunc(rows, func(row usageRow) bool { return row.name == name })
+	if err = saveUsage(r.dir, seq, rows); err != nil {
+		return err
+	}
+	for _, directory := range []string{"final", "live"} {
+		if err = os.RemoveAll(filepath.Join(r.dir, directory, name)); err != nil {
+			return err
+		}
+	}
+	if err = r.writeConnectionCap(name, nil); err != nil {
+		return err
+	}
+	return releaseClient(r.dir, name)
 }
 
 func (r *Running) sessionPresent(name string) (bool, error) {

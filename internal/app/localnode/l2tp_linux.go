@@ -196,6 +196,14 @@ func enforceSupervisedL2TP(ctx context.Context, limits []wgipc.L2TPLimit) ([]wgi
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		if limit.Retire {
+			err := l2tp.RetireLogin(l2tp.ProductDirectory, limit.Name)
+			noteL2TPEnforce(limit.Name, err)
+			if err != nil && first == nil {
+				first = err
+			}
+			continue
+		}
 		sample, _, err := l2tp.EnforceLimit(l2tp.ProductDirectory, limit.Name, l2tp.Limit{
 			Volume: limit.Volume, Connections: limit.Connections, Deadline: limit.Deadline, Now: limit.Now,
 			OtherUpload: limit.OtherUpload, OtherDownload: limit.OtherDownload,

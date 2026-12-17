@@ -771,6 +771,14 @@ func applyChange(before Account, c Change) (Intent, error) {
 	}
 	if change.ExpiryType.Present {
 		p.ExpiryType = change.ExpiryType.Value
+		// Omitted fields from the former mode must not invalidate a PATCH.
+		// Explicit fields still go through the policy validator below.
+		if !change.ExpiryDays.Present && (p.ExpiryType == "fixed" || p.ExpiryType == "none") {
+			p.ExpiryDays = nil
+		}
+		if !change.ExpiryAt.Present && p.ExpiryType != "fixed" {
+			p.ExpiryAt = nil
+		}
 	}
 	if change.ExpiryDays.Present {
 		p.ExpiryDays = clonePtr(change.ExpiryDays.Value)
