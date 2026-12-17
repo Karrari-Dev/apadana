@@ -221,7 +221,9 @@ func ciscoSessions(ctx context.Context) ([]sessionview.Row, bool) {
 	if err != nil {
 		return nil, false
 	}
-	return parseCiscoSessions(out, time.Local)
+	rows, ok := parseCiscoSessions(out, time.Local)
+	stampCiscoSessions(rows, "/var/lib/apadana/ocserv/live")
+	return rows, ok
 }
 
 func parseCiscoSessions(body []byte, loc *time.Location) ([]sessionview.Row, bool) {
@@ -254,7 +256,9 @@ func parseCiscoSessions(body []byte, loc *time.Location) ([]sessionview.Row, boo
 		if tx, err := strconv.ParseInt(ciscoField(entry["TX"]), 10, 64); err == nil && tx >= 0 {
 			row.Down = tx
 		}
-		if at, _ := entry["Connected at"].(string); at != "" {
+		if epoch, err := strconv.ParseInt(ciscoField(entry["raw_connected_at"]), 10, 64); err == nil && epoch > 0 && epoch < 1<<40 {
+			row.Connected = epoch
+		} else if at, _ := entry["Connected at"].(string); at != "" {
 			if when, err := time.ParseInLocation("2006-01-02 15:04", strings.TrimSpace(at), loc); err == nil {
 				row.Connected = when.Unix()
 			}
@@ -262,6 +266,17 @@ func parseCiscoSessions(body []byte, loc *time.Location) ([]sessionview.Row, boo
 		rows = append(rows, row)
 	}
 	return rows, true
+}
+
+// The connect hook records the time with second precision even on ocserv
+// versions that report only a formatted minute.
+func stampCiscoSessions(rows []sessionview.Row, root string) {
+	for i := range rows {
+		row := &rows[i]
+		if info, err := os.Lstat(filepath.Join(root, row.Subject, row.ID)); err == nil && info.Mode().IsRegular() {
+			row.Connected = info.ModTime().Unix()
+		}
+	}
 }
 
 func ciscoField(value any) string {

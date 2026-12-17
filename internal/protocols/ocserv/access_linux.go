@@ -104,16 +104,27 @@ case "$name" in
 *[!A-Za-z0-9_-]*|?|??) exit 0 ;;
 esac
 capfile='` + dir + `/caps/'"$name"
-[ -f "$capfile" ] || exit 0
+id=${ID-}
+live='` + dir + `/live/'"$name"
+record_live() {
+mkdir -p "$live" &&
+printf '%s\n' "$id" > "$live/$id" &&
+chmod 0600 "$live/$id"
+}
+if [ ! -f "$capfile" ]; then
+case "$id" in
+''|*[!0-9]*) exit 0 ;;
+esac
+record_live || true
+exit 0
+fi
 cap=$(tr -cd 0123456789 < "$capfile")
 case "$cap" in
 ''|*[!0-9]*|0*) exit 0 ;;
 esac
-id=${ID-}
 case "$id" in
 ''|*[!0-9]*) exit 1 ;;
 esac
-live='` + dir + `/live/'"$name"
 mkdir -p "$live" /var/lib/apadana/local-node
 exec 8>/var/lib/apadana/local-node/session.lock
 flock -w 3 8
@@ -141,8 +152,7 @@ runuser -u apadana -- "$panel" seat hold --config "$cfg" "$name" anyconnect "$id
 if [ "$status" -ne 0 ]; then
 exit 1
 fi
-printf '%s\n' "$id" > "$live/$id"
-chmod 0600 "$live/$id"
+record_live
 exit 0
 `)
 }
