@@ -2,10 +2,24 @@ package ocserv
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"syscall"
 	"testing"
 )
+
+func TestUncappedCiscoConnectionRecordsStart(t *testing.T) {
+	dir := t.TempDir()
+	cmd := exec.Command("/bin/sh", "-c", string(connectScriptBody(dir)))
+	cmd.Env = []string{"USERNAME=alice", "ID=42", "PATH=/usr/bin:/bin"}
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("ocserv hook failed: %v: %s", err, output)
+	}
+	marker := filepath.Join(dir, "live", "alice", "42")
+	if body, err := os.ReadFile(marker); err != nil || string(body) != "42\n" {
+		t.Fatalf("uncapped connection did not record its start: %q, %v", body, err)
+	}
+}
 
 func fileInode(t *testing.T, path string) uint64 {
 	t.Helper()
