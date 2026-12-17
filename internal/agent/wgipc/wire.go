@@ -88,6 +88,7 @@ type OcservUsage struct {
 
 type OcservLimit struct {
 	Name           string `json:"name"`
+	Retire         bool   `json:"retire,omitempty"`
 	Volume         *int64 `json:"volume,omitempty"`
 	Speed          *int64 `json:"speed,omitempty"`
 	Connections    *int64 `json:"connections,omitempty"`
@@ -110,6 +111,7 @@ type L2TPUsage struct {
 
 type L2TPLimit struct {
 	Name           string `json:"name"`
+	Retire         bool   `json:"retire,omitempty"`
 	Volume         *int64 `json:"volume,omitempty"`
 	Speed          *int64 `json:"speed,omitempty"`
 	Connections    *int64 `json:"connections,omitempty"`
@@ -406,6 +408,9 @@ func validOcservLimits(in []OcservLimit) error {
 	}
 	seen := make(map[string]bool, len(in))
 	for _, item := range in {
+		if item.Retire && (item.Deadline != 1 || item.Now != 2 || item.Volume != nil || item.Speed != nil || item.Connections != nil) {
+			return ErrProtocol
+		}
 		if !command.ValidLoginName(item.Name) || seen[item.Name] || item.Now < 1 || item.Now > 253402300799 || item.Deadline < 0 || item.Deadline > 253402300799 || item.Volume != nil && *item.Volume < 0 || item.Speed != nil && (*item.Speed < 0 || *item.Speed > 100000000) || item.Connections != nil && *item.Connections < 1 || item.OtherUpload < 0 || item.OtherDownload < 0 {
 			return ErrProtocol
 		}
@@ -462,6 +467,9 @@ func validL2TPLimits(in []L2TPLimit) error {
 	}
 	seen := make(map[string]bool, len(in))
 	for _, item := range in {
+		if item.Retire && (item.Deadline != 1 || item.Now != 2 || item.Volume != nil || item.Speed != nil || item.Connections != nil) {
+			return ErrProtocol
+		}
 		if !command.ValidLoginName(item.Name) || seen[item.Name] || item.Now < 1 || item.Now > 253402300799 || item.Deadline < 0 || item.Deadline > 253402300799 || item.Volume != nil && *item.Volume < 0 || item.Speed != nil && (*item.Speed < 0 || *item.Speed > 100000000) || item.Connections != nil && *item.Connections < 1 || item.OtherUpload < 0 || item.OtherDownload < 0 {
 			return ErrProtocol
 		}

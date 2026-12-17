@@ -1,6 +1,31 @@
 package users
 
-import "testing"
+import (
+	"errors"
+	"testing"
+	"time"
+)
+
+func TestExpiryPatchIgnoresOmittedFieldsFromThePreviousMode(t *testing.T) {
+	intent := userIntent()
+	days := int64(7)
+	intent.Policy.ExpiryType, intent.Policy.ExpiryDays = "duration_days", &days
+	date := time.Date(2026, 12, 18, 12, 30, 0, 0, time.UTC)
+	fixed := PolicyChange{ExpiryType: Field[string]{Present: true, Value: "fixed"}, ExpiryAt: Field[*time.Time]{Present: true, Value: &date}}
+	got, err := applyChange(Account{Intent: intent}, Change{Policy: fixed})
+	if err != nil || got.Policy.ExpiryDays != nil || got.Policy.ExpiryAt == nil || !got.Policy.ExpiryAt.Equal(date) {
+		t.Fatalf("fixed expiry retained obsolete days: %v", err)
+	}
+	none := PolicyChange{ExpiryType: Field[string]{Present: true, Value: "none"}}
+	got, err = applyChange(Account{Intent: got}, Change{Policy: none})
+	if err != nil || got.Policy.ExpiryAt != nil || got.Policy.ExpiryDays != nil {
+		t.Fatalf("none retained a previous expiration: %v", err)
+	}
+	fixed.ExpiryDays = Field[*int64]{Present: true, Value: &days}
+	if _, err = applyChange(Account{Intent: intent}, Change{Policy: fixed}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("explicit incompatible fields were accepted: %v", err)
+	}
+}
 
 func TestWireGuardDeviceCountFollowsMaxConnections(t *testing.T) {
 	n := func(v int64) *int64 { return &v }

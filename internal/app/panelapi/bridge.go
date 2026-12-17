@@ -704,10 +704,10 @@ func closeShopSessions(ctx context.Context, service *wgservice.Service, client *
 				openvpn = append(openvpn, wgipc.OpenVPNLimit{Name: row.OpenVPN, Deadline: 1, Now: 2})
 			}
 			if row.Cisco != "" {
-				cisco = append(cisco, wgipc.OcservLimit{Name: row.Cisco, Deadline: 1, Now: 2})
+				cisco = append(cisco, wgipc.OcservLimit{Name: row.Cisco, Deadline: 1, Now: 2, Retire: row.Pending})
 			}
 			if row.L2TP != "" {
-				l2tp = append(l2tp, wgipc.L2TPLimit{Name: row.L2TP, Deadline: 1, Now: 2})
+				l2tp = append(l2tp, wgipc.L2TPLimit{Name: row.L2TP, Deadline: 1, Now: 2, Retire: row.Pending})
 			}
 		}
 		pendingOpenVPN, pendingCisco, pendingL2TP := false, false, false
@@ -719,13 +719,16 @@ func closeShopSessions(ctx context.Context, service *wgservice.Service, client *
 			}
 		}
 		run := func(closeSessions func(context.Context) error, publish func(context.Context) error, pending bool) error {
-			short, stop := context.WithTimeout(ctx, 5*time.Second)
-			err := closeSessions(short)
-			stop()
-			if err == nil && pending {
-				err = publish(ctx)
+			// Publish revoked credentials before dropping sessions and retiring
+			// accounting keyed by a login name that may be reused.
+			if pending {
+				if err := publish(ctx); err != nil {
+					return fmt.Errorf("publish revoked logins: %w", err)
+				}
 			}
-			return err
+			short, stop := context.WithTimeout(ctx, 5*time.Second)
+			defer stop()
+			return closeSessions(short)
 		}
 		var ovErr, csErr, lErr error
 		if len(openvpn) > 0 {
@@ -747,7 +750,7 @@ func closeShopSessions(ctx context.Context, service *wgservice.Service, client *
 			return err
 		}
 		if err := errors.Join(ovErr, csErr, lErr); err != nil {
-			return err
+			return fmt.Errorf("revoke local sessions (openvpn=%v, anyconnect=%v, l2tp=%v)", ovErr, csErr, lErr)
 		}
 		if len(rows) < 64 {
 			return nil
