@@ -471,7 +471,7 @@ func (r *Running) waitForCertificate(leaf *x509.Certificate, deadline time.Time)
 }
 
 func (r *Running) markCertificateChanged() error {
-	// ocserv compares file timestamps with the load time at whole-second precision.
+
 	nextSecond := time.Now().Truncate(time.Second).Add(time.Second)
 	timer := time.NewTimer(time.Until(nextSecond))
 	defer timer.Stop()

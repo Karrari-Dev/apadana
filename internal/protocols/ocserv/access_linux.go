@@ -282,15 +282,15 @@ func (r *Running) disconnect(name string) error {
 	if err == nil || bytes.Contains(out, []byte("user or ID not found")) {
 		return nil
 	}
-	// Some occtl versions report a generic nonzero exit for absent users.
-	// A fresh daemon listing is the confirmation, even when the message varies.
+
+
 	if present, readErr := r.sessionPresent(name); readErr == nil && !present {
 		return nil
 	}
 	return ErrDaemon
 }
 
-// RetireLogin removes name-keyed state after the login has been unpublished.
+
 func (r *Running) RetireLogin(name string) error {
 	if r == nil || !privateDir(r.dir) || !command.ValidLoginName(name) {
 		return ErrInvalid

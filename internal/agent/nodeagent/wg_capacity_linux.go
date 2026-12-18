@@ -2,8 +2,8 @@ package nodeagent
 
 import "apadana.local/apadana/internal/protocols/sessioncount"
 
-// A pending admission can outlast the short live-session window while the
-// panel finishes releasing the previous protocol's reservation.
+
+
 const wireCapacityRetryWindowSeconds = 35
 
 type wireCapacityState struct {

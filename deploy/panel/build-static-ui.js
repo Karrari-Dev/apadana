@@ -1,9 +1,5 @@
 #!/usr/bin/env node
-/**
- * Cross-platform static UI build.
- * Writes .env.production so Next ALWAYS inlines NEXT_PUBLIC_APADANA_STATIC_UI=1
- * into client bundles (next.config env alone has been unreliable here).
- */
+
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
