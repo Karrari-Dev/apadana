@@ -193,14 +193,30 @@ func (s *Service) ShopSessions(ctx context.Context) ([]ShopSession, error) {
 	cursor := shopSessionCursor
 	shopSessionMu.Unlock()
 	rows, err := s.pool.Query(ctx, `SELECT u.id, u.resource_id::text, u.username, u.local_revoke_pending,
-COALESCE((u.policy->>'openvpn_enabled')::boolean, false),
-COALESCE((u.policy->>'anyconnect_enabled')::boolean, false),
-COALESCE((u.policy->>'l2tp_enabled')::boolean, false)
+(COALESCE((u.policy->>'openvpn_enabled')::boolean, false) AND (u.local_revoke_pending OR NOT u.active))
+	OR (EXISTS (SELECT 1 FROM openvpn_accounts a WHERE a.user_resource_id = u.resource_id)
+		AND (u.local_revoke_pending OR NOT u.active OR NOT COALESCE((u.policy->>'openvpn_enabled')::boolean, false))),
+(COALESCE((u.policy->>'anyconnect_enabled')::boolean, false) AND (u.local_revoke_pending OR NOT u.active))
+	OR (EXISTS (SELECT 1 FROM ocserv_accounts a WHERE a.user_resource_id = u.resource_id)
+		AND (u.local_revoke_pending OR NOT u.active OR NOT COALESCE((u.policy->>'anyconnect_enabled')::boolean, false))),
+(COALESCE((u.policy->>'l2tp_enabled')::boolean, false) AND (u.local_revoke_pending OR NOT u.active))
+	OR (EXISTS (SELECT 1 FROM l2tp_accounts a WHERE a.user_resource_id = u.resource_id)
+		AND (u.local_revoke_pending OR NOT u.active OR NOT COALESCE((u.policy->>'l2tp_enabled')::boolean, false)))
 FROM user_accounts u
-WHERE (u.local_revoke_pending OR (NOT u.deleted AND NOT u.active)) AND u.id > $1
-AND (COALESCE((u.policy->>'openvpn_enabled')::boolean, false)
-  OR COALESCE((u.policy->>'anyconnect_enabled')::boolean, false)
-  OR COALESCE((u.policy->>'l2tp_enabled')::boolean, false))
+WHERE u.id > $1
+AND (
+	((u.local_revoke_pending OR (NOT u.deleted AND NOT u.active))
+		AND (COALESCE((u.policy->>'openvpn_enabled')::boolean, false)
+			OR COALESCE((u.policy->>'anyconnect_enabled')::boolean, false)
+			OR COALESCE((u.policy->>'l2tp_enabled')::boolean, false)
+			OR EXISTS (SELECT 1 FROM openvpn_accounts a WHERE a.user_resource_id = u.resource_id)
+			OR EXISTS (SELECT 1 FROM ocserv_accounts a WHERE a.user_resource_id = u.resource_id)
+			OR EXISTS (SELECT 1 FROM l2tp_accounts a WHERE a.user_resource_id = u.resource_id)))
+	OR (NOT u.deleted AND u.active
+		AND ((NOT COALESCE((u.policy->>'openvpn_enabled')::boolean, false) AND EXISTS (SELECT 1 FROM openvpn_accounts a WHERE a.user_resource_id = u.resource_id))
+			OR (NOT COALESCE((u.policy->>'anyconnect_enabled')::boolean, false) AND EXISTS (SELECT 1 FROM ocserv_accounts a WHERE a.user_resource_id = u.resource_id))
+			OR (NOT COALESCE((u.policy->>'l2tp_enabled')::boolean, false) AND EXISTS (SELECT 1 FROM l2tp_accounts a WHERE a.user_resource_id = u.resource_id))))
+)
 ORDER BY u.id LIMIT 64`, cursor)
 	if err != nil {
 		return nil, serviceError(ctx, err)

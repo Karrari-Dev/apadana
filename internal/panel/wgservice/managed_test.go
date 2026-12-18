@@ -114,10 +114,20 @@ func TestProfileSlotsKeepsTheLowestAddress(t *testing.T) {
 	if err != nil || len(added) != 3 || added[0].peer == nil || added[1].peer != nil || added[2].peer != nil {
 		t.Fatal("raising the count did not add the missing profiles")
 	}
-	pending := peers[:1]
-	pending[0].State = "pending"
-	if _, err = profileSlots("node", pending, 2); !errors.Is(err, ErrConflict) {
-		t.Fatal("a count edit did not wait for the current profile", err)
+	for _, state := range []string{"disabled", "cancelled_disabled", "epoch_disabled"} {
+		settled := append([]postgres.WGPlacement(nil), peers[:1]...)
+		settled[0].State = state
+		slots, err := profileSlots("node", settled, 2)
+		if err != nil || len(slots) != 2 || slots[0].peer == nil || slots[0].drop || slots[1].peer != nil {
+			t.Fatalf("settled state %s was not allowed during profile slot adjustment: err=%v len=%d", state, err, len(slots))
+		}
+	}
+	for _, state := range []string{"pending", "disabling", "removing", "rekey_removing"} {
+		inFlight := append([]postgres.WGPlacement(nil), peers[:1]...)
+		inFlight[0].State = state
+		if _, err = profileSlots("node", inFlight, 2); !errors.Is(err, ErrConflict) {
+			t.Fatalf("in-flight state %s did not return ErrConflict: %v", state, err)
+		}
 	}
 }
 

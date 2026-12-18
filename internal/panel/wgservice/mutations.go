@@ -557,7 +557,9 @@ func profileSlots(node string, peers []postgres.WGPlacement, want int) ([]placem
 		return nil, ErrInvalid
 	}
 	for _, p := range peers {
-		if p.State != "active" {
+		switch p.State {
+		case "active", "disabled", "cancelled_disabled", "epoch_disabled":
+		default:
 			return nil, ErrConflict
 		}
 	}
@@ -1261,8 +1263,14 @@ func (s *Service) mutate(ctx context.Context, hash [32]byte, request mutationReq
 					return err
 				}
 				plan, err = s.users.DeleteTx(ctx, tx, current.ID, current.Revision, request.control.OperationID)
-				if err == nil && local && (current.Policy.OpenVPNEnabled || current.Policy.AnyConnectEnabled || current.Policy.L2TPEnabled) {
-					_, err = tx.Exec(ctx, `UPDATE user_accounts SET local_revoke_pending=true WHERE id=$1 AND deleted AND erase_pending`, current.ID)
+				if err == nil && local {
+					hasLocalProtocol := current.Policy.OpenVPNEnabled || current.Policy.AnyConnectEnabled || current.Policy.L2TPEnabled
+					if !hasLocalProtocol {
+						err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM openvpn_accounts WHERE user_resource_id=$1) OR EXISTS(SELECT 1 FROM ocserv_accounts WHERE user_resource_id=$1) OR EXISTS(SELECT 1 FROM l2tp_accounts WHERE user_resource_id=$1)`, current.ResourceID).Scan(&hasLocalProtocol)
+					}
+					if err == nil && hasLocalProtocol {
+						_, err = tx.Exec(ctx, `UPDATE user_accounts SET local_revoke_pending=true WHERE id=$1 AND deleted AND erase_pending`, current.ID)
+					}
 				}
 			}
 			if err != nil {
