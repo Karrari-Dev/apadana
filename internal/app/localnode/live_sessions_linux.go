@@ -268,8 +268,8 @@ func parseCiscoSessions(body []byte, loc *time.Location) ([]sessionview.Row, boo
 	return rows, true
 }
 
-// The connect hook records the time with second precision even on ocserv
-// versions that report only a formatted minute.
+
+
 func stampCiscoSessions(rows []sessionview.Row, root string) {
 	for i := range rows {
 		row := &rows[i]

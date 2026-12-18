@@ -75,7 +75,7 @@ func EnforceLimit(dir, name string, limit Limit) (accounting.Sample, bool, error
 	return sample, true, nil
 }
 
-// RetireLogin removes name-keyed state after the login has been unpublished.
+
 func RetireLogin(dir, name string) error {
 	if !exactProductDir(dir) || !command.ValidLoginName(name) {
 		return ErrInvalid

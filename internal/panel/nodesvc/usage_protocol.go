@@ -12,9 +12,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// A reused login keeps its accumulated total, but its reporting cursor moves
-// to counters keyed by the new account ID. Old name-based reports may still
-// grow when the previous VPN process delivers its final counters.
+
+
+
 func resourceUsageEpoch(owner string) string {
 	sum := sha256.Sum256([]byte("apadana remote usage resource " + owner))
 	return hex.EncodeToString(sum[:16])

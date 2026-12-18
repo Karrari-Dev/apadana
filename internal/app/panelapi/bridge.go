@@ -720,8 +720,8 @@ func closeShopSessions(ctx context.Context, service *wgservice.Service, client *
 			}
 		}
 		run := func(closeSessions func(context.Context) error, publish func(context.Context) error, pending bool) error {
-			// Publish revoked credentials before dropping sessions and retiring
-			// accounting keyed by a login name that may be reused.
+
+
 			if pending {
 				if err := publish(ctx); err != nil {
 					return fmt.Errorf("publish revoked logins: %w", err)

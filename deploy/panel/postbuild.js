@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** postbuild: prepare standalone, or bake prefix-bootstrap into static export HTML. */
+
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
@@ -28,7 +28,7 @@ const RESERVED = [
   "favicon.ico",
 ];
 
-/** Must match app/web_static._prefix_bootstrap_script — runs before Next hydration. */
+
 function prefixBootstrapScript() {
   return (
     "<script>(function(){try{" +
@@ -51,7 +51,7 @@ function prefixBootstrapScript() {
   );
 }
 
-/** Clear stale port-apply handoff before React (fixes blank login after port change). */
+
 function portApplyRecoveryScript() {
   return (
     "<script>(function(){try{" +
@@ -61,7 +61,7 @@ function portApplyRecoveryScript() {
   );
 }
 
-/** Recover when cached HTML references deleted JS chunks (common after UI deploy). */
+
 function preReactBootScript() {
   return (
     "<script>(function(){try{" +
