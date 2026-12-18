@@ -279,6 +279,17 @@ export function GoUsersPage({ userID }: { userID?: number }) {
     ]);
     if (isReseller) await queryClient.invalidateQueries({ queryKey: ["reseller-me"] });
   }
+  function cacheUpdatedUser(updated: GoUser) {
+    queryClient.setQueriesData<{ items?: GoUser[] }>({ queryKey: ["go-users"] }, (current) => {
+      if (!current?.items) return current;
+      const items = current.items.map((item) => {
+        if (item.id !== updated.id || item.revision > updated.revision) return item;
+        if (item.revision === updated.revision && item.location_sync === "done" && updated.location_sync === "wait") return item;
+        return updated;
+      });
+      return { ...current, items };
+    });
+  }
   async function change(user: GoUser, active: boolean) {
     setBusy(true);
     try {
@@ -290,10 +301,7 @@ export function GoUsersPage({ userID }: { userID?: number }) {
         const fresh = await goUsersApi.get(user.id);
         next = fresh.is_active === active ? fresh : await goUsersApi.update(fresh, { is_active: active });
       }
-      queryClient.setQueriesData<{ items?: GoUser[] }>({ queryKey: ["go-users"] }, (current) => {
-        if (!current?.items) return current;
-        return { ...current, items: current.items.map((item) => item.id === next.id ? next : item) };
-      });
+      cacheUpdatedUser(next);
       toast.success(t("go.accepted"));
       await refresh();
     }
@@ -331,7 +339,7 @@ export function GoUsersPage({ userID }: { userID?: number }) {
           delete (payload as Partial<typeof payload>).expiry_days;
           delete (payload as Partial<typeof payload>).expiry_date;
         }
-        await goUsersApi.update(form, payload);
+        cacheUpdatedUser(await goUsersApi.update(form, payload));
       }
       setForm(null); toast.success(t("go.accepted")); await refresh();
     } catch (error) { toast.error(error instanceof Error ? error.message : t("errors.requestFailed")); throw error; }

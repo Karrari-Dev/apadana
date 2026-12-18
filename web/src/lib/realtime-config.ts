@@ -29,7 +29,7 @@ export const QUERY_STALE_MS = 90_000;
 
 export const LIST_QUERY_STALE_MS = 45_000;
 
-export const USER_SYNC_POLL_MS = 3_000;
+export const USER_SYNC_POLL_MS = 2_000;
 
 export const LIVE_QUERY_STALE_MS = 15_000;
 
