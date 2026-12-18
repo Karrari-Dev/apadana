@@ -29,10 +29,20 @@ func (s *Service) LocationSync(ctx context.Context, hash [32]byte, ids []int64) 
 			}
 		}
 		rows, err := tx.Query(ctx, `SELECT a.user_id,
- bool_or(n.sync_error IS NOT NULL AND a.revision > n.applied_revision),
- bool_or(n.sync_error IS NULL AND a.revision > n.applied_revision AND n.status<>'offline'),
- bool_or(n.sync_error IS NULL AND a.revision > n.applied_revision AND n.status='offline')
+ bool_or(n.sync_error IS NOT NULL AND pending.waiting),
+ bool_or(n.sync_error IS NULL AND pending.waiting AND n.status<>'offline'),
+ bool_or(n.sync_error IS NULL AND pending.waiting AND n.status='offline')
 FROM remote_assignments a JOIN remote_nodes n ON n.id=a.node_id
+JOIN user_accounts u ON u.id=a.user_id
+CROSS JOIN LATERAL (
+ SELECT a.revision > n.applied_revision AND NOT EXISTS (
+  SELECT 1 FROM node_commands c
+  WHERE c.node_id=a.node_id AND c.kind='account' AND c.acked_at IS NOT NULL
+    AND c.payload ? 'assignment_revision'
+    AND c.payload->>'resource_id'=u.resource_id::text
+    AND c.payload->>'assignment_revision'=a.revision::text
+ ) AS waiting
+) pending
 WHERE a.user_id=ANY($1::bigint[]) GROUP BY a.user_id`, ids)
 		if err != nil {
 			return err

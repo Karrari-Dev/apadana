@@ -307,7 +307,7 @@ func (s *Service) ciscoAdjusted(id string) (accounting.Credit, bool) {
 	return next, false
 }
 
-func (s *Service) RememberOcserv(ctx context.Context, samples []OcservSample) error {
+func (s *Service) RememberOcserv(ctx context.Context, sampledAfter time.Time, samples []OcservSample) error {
 	if s == nil || s.pool == nil || ctx == nil {
 		return ErrInvalid
 	}
@@ -332,7 +332,7 @@ func (s *Service) RememberOcserv(ctx context.Context, samples []OcservSample) er
 		seen[sample.Name] = accounting.Credit{UploadBytes: sample.Upload, DownloadBytes: sample.Download}
 		names = append(names, sample.Name)
 	}
-	rows, err := s.pool.Query(ctx, `SELECT username, resource_id::text FROM user_accounts WHERE NOT deleted AND policy->>'anyconnect_enabled' = 'true' AND username = ANY($1::text[])`, names)
+	rows, err := s.pool.Query(ctx, `SELECT username, resource_id::text FROM user_accounts WHERE NOT deleted AND policy->>'anyconnect_enabled' = 'true' AND username = ANY($1::text[]) AND created_at <= $2`, names, sampledAfter)
 	if err != nil {
 		return ErrStorage
 	}

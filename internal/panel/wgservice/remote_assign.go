@@ -118,6 +118,7 @@ ON CONFLICT (node_id, user_id) DO UPDATE SET username=EXCLUDED.username`, resour
 	for id := range after {
 		before[id] = struct{}{}
 	}
+	revisions := make(map[int64]int64, len(after))
 	for _, id := range orderedAssignmentNodeIDs(before) {
 		var revision int64
 		err = tx.QueryRow(ctx, `UPDATE remote_nodes SET desired_revision=desired_revision+1, sync_error=NULL, updated_at=clock_timestamp() WHERE id=$1 RETURNING desired_revision`, id).Scan(&revision)
@@ -130,11 +131,12 @@ ON CONFLICT (node_id, user_id) DO UPDATE SET username=EXCLUDED.username`, resour
 		if _, err = tx.Exec(ctx, `UPDATE remote_assignments a SET revision=$2 FROM user_accounts u WHERE a.node_id=$1 AND a.user_id=u.id AND u.resource_id=$3`, id, revision, resource); err != nil {
 			return err
 		}
+		revisions[id] = revision
 	}
 	if err = moveRemoteUsage(ctx, tx, resource, oldNames); err != nil {
 		return err
 	}
-	return s.queueAssignmentCommands(ctx, tx, resource, removed, after, oldNames)
+	return s.queueAssignmentCommands(ctx, tx, resource, removed, after, oldNames, revisions)
 }
 
 func orderedAssignmentNodeIDs(nodes map[int64]struct{}) []int64 {
@@ -167,7 +169,7 @@ ON CONFLICT (node_id, username) DO UPDATE SET upload_bytes=remote_usage.upload_b
 	return nil
 }
 
-func (s *Service) queueAssignmentCommands(ctx context.Context, tx pgx.Tx, resource string, before, after map[int64]struct{}, oldNames map[int64]string) error {
+func (s *Service) queueAssignmentCommands(ctx context.Context, tx pgx.Tx, resource string, before, after map[int64]struct{}, oldNames map[int64]string, revisions map[int64]int64) error {
 	var username string
 	var raw []byte
 	var active, deleted bool
@@ -214,6 +216,7 @@ func (s *Service) queueAssignmentCommands(ctx context.Context, tx pgx.Tx, resour
 		if err != nil {
 			return err
 		}
+		account.AssignmentRevision = revisions[id]
 		if err = queueCommand(ctx, tx, id, "account", account); err != nil {
 			return err
 		}

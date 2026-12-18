@@ -13,6 +13,7 @@ import (
 type DesiredAccount struct {
 	Username           string   `json:"username"`
 	ResourceID         string   `json:"resource_id,omitempty"`
+	AssignmentRevision int64    `json:"assignment_revision,omitempty"`
 	Protocols          []string `json:"protocols"`
 	OpenVPNPassword    string   `json:"openvpn_password,omitempty"`
 	AnyConnectPassword string   `json:"anyconnect_password,omitempty"`
