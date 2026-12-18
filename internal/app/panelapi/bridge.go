@@ -468,12 +468,13 @@ func bridgeConnection(parent context.Context, c Config, pool *pgxpool.Pool, box 
 			noteChange(&ocservEnforceState, "anyconnect enforce", ocservErr)
 			pass.mark("ocserv-enforce")
 			ciscoCtx, ciscoStop := context.WithTimeout(ctx, 3*time.Second)
+			sampledAfter := time.Now()
 			if cisco, ciscoErr := client.OcservUsage(ciscoCtx); ciscoErr == nil {
 				samples := make([]wgservice.OcservSample, len(cisco))
 				for i, item := range cisco {
 					samples[i] = wgservice.OcservSample{Name: item.Name, Upload: item.Upload, Download: item.Download}
 				}
-				_ = service.RememberOcserv(ctx, samples)
+				_ = service.RememberOcserv(ctx, sampledAfter, samples)
 			}
 			ciscoStop()
 

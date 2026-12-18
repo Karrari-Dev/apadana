@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -43,6 +44,30 @@ func TestRetireLoginAcceptsDaemonConfirmedAbsenceAndDiscardsOldUsage(t *testing.
 	}
 	if err := r.RetireLogin("alice"); err != nil {
 		t.Fatalf("repeated retirement failed: %v", err)
+	}
+	hook := strings.ReplaceAll(string(disconnectScriptBody(dir)), "/opt/apadana/bin/apadana-panel", filepath.Join(dir, "unused-panel"))
+	cmd := exec.Command("/bin/sh", "-c", hook)
+	cmd.Env = []string{"USERNAME=alice", "ID=42", "STATS_BYTES_IN=64", "STATS_BYTES_OUT=12", "PATH=/usr/bin:/bin"}
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("late disconnect hook: %v: %s", err, output)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "final", "alice", "42")); !os.IsNotExist(err) {
+		t.Fatalf("late disconnect recreated retired usage: %v", err)
+	}
+	live := filepath.Join(dir, "live", "alice")
+	if err := os.MkdirAll(live, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(live, "43"), []byte("43\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd = exec.Command("/bin/sh", "-c", hook)
+	cmd.Env = []string{"USERNAME=alice", "ID=43", "STATS_BYTES_IN=22", "STATS_BYTES_OUT=11", "PATH=/usr/bin:/bin"}
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("current disconnect hook: %v: %s", err, output)
+	}
+	if body, err := os.ReadFile(filepath.Join(dir, "final", "alice", "43")); err != nil || string(body) != "43 22 11\n" {
+		t.Fatalf("current disconnect did not retain usage: %q, %v", body, err)
 	}
 }
 

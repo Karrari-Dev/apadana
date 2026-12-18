@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"syscall"
 	"time"
 
 	"apadana.local/apadana/internal/platform/atomicfile"
@@ -159,7 +160,7 @@ exit 0
 }
 
 func disconnectScriptBody(dir string) []byte {
-	return []byte("#!/bin/sh\nset -eu\nname=${USERNAME-}\nid=${ID-}\ncase \"$name\" in\n*[!A-Za-z0-9_-]*|\"\"|?|??) exit 0 ;;\nesac\ncase \"$id\" in\n*[!0-9]*|\"\") exit 0 ;;\nesac\nup=${STATS_BYTES_IN-}\ndown=${STATS_BYTES_OUT-}\ncase \"$up\" in ''|*[!0-9]*) up= ;; esac\ncase \"$down\" in ''|*[!0-9]*) down= ;; esac\nif [ -n \"$up\" ] && [ -n \"$down\" ]; then\nmkdir -p '" + dir + "/final/'\"$name\"\nprintf '%s %s %s\\n' \"$id\" \"$up\" \"$down\" > '" + dir + "/final/'\"$name/.$id\"\nchmod 0600 '" + dir + "/final/'\"$name/.$id\"\nmv -f '" + dir + "/final/'\"$name/.$id\" '" + dir + "/final/'\"$name/$id\"\nfi\nrm -f '" + dir + "/live/'\"$name/$id\"\nif [ -x /opt/apadana/bin/apadana-panel ] && [ -f /etc/apadana/panel-api.json ]; then\nrunuser -u apadana -- /opt/apadana/bin/apadana-panel seat drop --config /etc/apadana/panel-api.json \"$name\" anyconnect \"$id\" || true\nfi\nexit 0\n")
+	return []byte("#!/bin/sh\nset -eu\nname=${USERNAME-}\nid=${ID-}\ncase \"$name\" in\n*[!A-Za-z0-9_-]*|\"\"|?|??) exit 0 ;;\nesac\ncase \"$id\" in\n*[!0-9]*|\"\") exit 0 ;;\nesac\nlive='" + dir + "/live/'\"$name/$id\"\nexec 9>'" + dir + "/live.lock'\nflock -w 3 9\nup=${STATS_BYTES_IN-}\ndown=${STATS_BYTES_OUT-}\ncase \"$up\" in ''|*[!0-9]*) up= ;; esac\ncase \"$down\" in ''|*[!0-9]*) down= ;; esac\nif [ -f \"$live\" ] && [ -n \"$up\" ] && [ -n \"$down\" ]; then\nmkdir -p '" + dir + "/final/'\"$name\"\nprintf '%s %s %s\\n' \"$id\" \"$up\" \"$down\" > '" + dir + "/final/'\"$name/.$id\"\nchmod 0600 '" + dir + "/final/'\"$name/.$id\"\nmv -f '" + dir + "/final/'\"$name/.$id\" '" + dir + "/final/'\"$name/$id\"\nfi\nrm -f \"$live\"\nflock -u 9\nexec 9>&-\nif [ -x /opt/apadana/bin/apadana-panel ] && [ -f /etc/apadana/panel-api.json ]; then\nrunuser -u apadana -- /opt/apadana/bin/apadana-panel seat drop --config /etc/apadana/panel-api.json \"$name\" anyconnect \"$id\" || true\nfi\nexit 0\n")
 }
 
 func (r *Running) writeConnectionCap(name string, cap *int64) error {
@@ -302,6 +303,14 @@ func (r *Running) RetireLogin(name string) error {
 	}
 	if present, err := r.sessionPresent(name); err != nil || present {
 		return ErrDaemon
+	}
+	lock, err := os.OpenFile(filepath.Join(r.dir, "live.lock"), os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return err
 	}
 	seq, rows, err := loadUsage(r.dir)
 	if err != nil {
