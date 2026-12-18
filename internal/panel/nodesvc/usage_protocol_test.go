@@ -2,6 +2,64 @@ package nodesvc
 
 import "testing"
 
+func TestReusedRemoteLoginCountsOnlyTheNewAccountCounters(t *testing.T) {
+	pool, ctx := proofPool(t)
+	secret := usageNode(t, ctx, pool)
+	s, err := New(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var admin int64
+	if err = pool.QueryRow(ctx, `INSERT INTO identity_admins(username,password_hash,role,security_epoch,enabled,mfa_enabled)
+ VALUES('ReuseAdmin','$argon2id$v=19$m=65536,t=3,p=4$AAAAAAAAAAAAAAAAAAAAAA$'||repeat('A',43),'admin',1,true,false) RETURNING id`).Scan(&admin); err != nil {
+		t.Fatal(err)
+	}
+	const old = "56111111-1111-4111-8111-111111111111"
+	const fresh = "56222222-2222-4222-8222-222222222222"
+	const epoch = "10000000000000000000000000000000"
+	insert := func(id string) {
+		t.Helper()
+		if _, e := pool.Exec(ctx, `WITH account AS (
+ INSERT INTO user_accounts(resource_id,username,owner_id,tags,policy,active,deleted,revision,create_input,create_digest)
+ VALUES($1,'reused',$2,'{}','{}'::jsonb,true,false,1,'\x01',decode(repeat('00',32),'hex')) RETURNING id,username)
+ INSERT INTO remote_assignments(node_id,user_id,username) SELECT 3,id,username FROM account`, id, admin); e != nil {
+			t.Fatal(e)
+		}
+	}
+	beat := func(id string, aggregate, owned int64) {
+		t.Helper()
+		report := ProtocolUsageSnapshot{Epoch: epoch}
+		if owned > 0 {
+			report.Users = map[string]ProtocolUserUsage{id: {Epoch: epoch, Counts: map[string][2]int64{"ocserv": {owned, owned}}}}
+		}
+		if _, e := s.Heartbeat(ctx, secret, Heartbeat{Light: true, Upload: map[string][2]int64{"reused": {aggregate, aggregate}}, UsageOwners: map[string]string{"reused": id}, ProtocolUsage: report}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	insert(old)
+	beat(old, 9000, 9000)
+	if _, err = pool.Exec(ctx, `UPDATE user_accounts SET username='retired', active=false, deleted=true WHERE resource_id=$1`, old); err != nil {
+		t.Fatal(err)
+	}
+	insert(fresh)
+	check := func(want int64) {
+		t.Helper()
+		var actual int64
+		var owner string
+		if e := pool.QueryRow(ctx, `SELECT upload_bytes, owner_id::text FROM remote_usage WHERE node_id=3 AND username='reused'`).Scan(&actual, &owner); e != nil || actual != want || owner != fresh {
+			t.Fatalf("total=%d owner=%s expected=%d: %v", actual, owner, want, e)
+		}
+	}
+	beat(fresh, 9168, 0)
+	check(9000)
+	beat(old, 9252, 9252)
+	beat(fresh, 9336, 0)
+	check(9000)
+	beat(fresh, 9636, 300)
+	beat(fresh, 9636, 300)
+	check(9300)
+}
+
 func TestRemoteProtocolCountersSurviveReplayEpochChangeAndReset(t *testing.T) {
 	pool, ctx := proofPool(t)
 	secret := usageNode(t, ctx, pool)
