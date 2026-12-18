@@ -11,11 +11,11 @@ The panel listens on HTTP port 8443 and the customer subscription listener on TC
 ## Install
 
 ```bash
-bash <(curl -Ls https://raw.githubusercontent.com/Karrari-Dev/apadana/v1.0.0/install.sh)
+bash <(curl -Ls https://raw.githubusercontent.com/Karrari-Dev/apadana/v1.0.1/install.sh)
 ```
 
 ```bash
-bash <(curl -Ls https://raw.githubusercontent.com/Karrari-Dev/apadana/v1.0.0/install.sh) node
+bash <(curl -Ls https://raw.githubusercontent.com/Karrari-Dev/apadana/v1.0.1/install.sh) node
 ```
 
 Panel with an explicit port:

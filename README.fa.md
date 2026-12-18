@@ -2,7 +2,7 @@
 
 # آپادانا
 
-[English](README.md) · [Русский](README.ru.md) · [نسخهٔ v1.0.0](https://github.com/Karrari-Dev/apadana/releases/tag/v1.0.0)
+[English](README.md) · [Русский](README.ru.md) · [نسخهٔ v1.0.1](https://github.com/Karrari-Dev/apadana/releases/tag/v1.0.1)
 
 آپادانا یک پنل متن‌باز و خودمیزبان برای مدیریت کاربران و نودهای VPN است. از یک پنل می‌تونی دسترسی کاربران، نشست‌های فعال، مصرف ترافیک و سهمیه‌ها رو مدیریت کنی و دسترسی محدود به ریسلرها بدی.
 
@@ -20,7 +20,7 @@
 </div>
 
 ```bash
-curl -fsSLo install-apadana.sh https://raw.githubusercontent.com/Karrari-Dev/apadana/v1.0.0/install.sh
+curl -fsSLo install-apadana.sh https://raw.githubusercontent.com/Karrari-Dev/apadana/v1.0.1/install.sh
 sudo bash install-apadana.sh
 ```
 
@@ -32,7 +32,7 @@ sudo bash install-apadana.sh
 
 ## فایل‌ها و پشتیبانی
 
-از [صفحهٔ انتشار](https://github.com/Karrari-Dev/apadana/releases/tag/v1.0.0) بستهٔ مناسب amd64 یا arm64 و فایل `SHA256SUMS` را بگیر. توی [گزارش باگ](https://github.com/Karrari-Dev/apadana/issues) نسخه، سیستم‌عامل و مراحل بازتولید را بنویس، ولی رمز، توکن، کلید خصوصی یا IP واقعی نفرست.
+از [صفحهٔ انتشار](https://github.com/Karrari-Dev/apadana/releases/tag/v1.0.1) بستهٔ مناسب amd64 یا arm64 و فایل `SHA256SUMS` را بگیر. توی [گزارش باگ](https://github.com/Karrari-Dev/apadana/issues) نسخه، سیستم‌عامل و مراحل بازتولید را بنویس، ولی رمز، توکن، کلید خصوصی یا IP واقعی نفرست.
 
 ## انجمن و پشتیبانی
 

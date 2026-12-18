@@ -2,7 +2,7 @@
   <img src="web/public/logo.webp" alt="Apadana logo" width="100">
   <h1>Apadana</h1>
   <p>Self-hosted, multi-protocol VPN management for Linux.</p>
-  <p><a href="README.fa.md">فارسی</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/Karrari-Dev/apadana/releases/tag/v1.0.0">Release v1.0.0</a></p>
+  <p><a href="README.fa.md">فارسی</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/Karrari-Dev/apadana/releases/tag/v1.0.1">Release v1.0.1</a></p>
 </div>
 
 Apadana brings VPN users, access policies and remote nodes into one web panel. The panel and agent are separate Go binaries; PostgreSQL stores the panel data. Choose the protocols you need without setting up a separate dashboard for each.
@@ -21,7 +21,7 @@ Apadana brings VPN users, access policies and remote nodes into one web panel. T
 Use a supported server with systemd, root or sudo access, and `/dev/net/tun`. Review the version-pinned installer before running it.
 
 ```bash
-curl -fsSLo install-apadana.sh https://raw.githubusercontent.com/Karrari-Dev/apadana/v1.0.0/install.sh
+curl -fsSLo install-apadana.sh https://raw.githubusercontent.com/Karrari-Dev/apadana/v1.0.1/install.sh
 sudo bash install-apadana.sh
 ```
 
@@ -33,9 +33,9 @@ For remote nodes, open **Nodes** in the panel. Use SSH-assisted installation or 
 
 | Platform | Download |
 | --- | --- |
-| Linux x86-64 | [apadana_linux_amd64.tar.gz](https://github.com/Karrari-Dev/apadana/releases/download/v1.0.0/apadana_linux_amd64.tar.gz) |
-| Linux AArch64 | [apadana_linux_arm64.tar.gz](https://github.com/Karrari-Dev/apadana/releases/download/v1.0.0/apadana_linux_arm64.tar.gz) |
-| SHA-256 manifest | [SHA256SUMS](https://github.com/Karrari-Dev/apadana/releases/download/v1.0.0/SHA256SUMS) |
+| Linux x86-64 | [apadana_linux_amd64.tar.gz](https://github.com/Karrari-Dev/apadana/releases/download/v1.0.1/apadana_linux_amd64.tar.gz) |
+| Linux AArch64 | [apadana_linux_arm64.tar.gz](https://github.com/Karrari-Dev/apadana/releases/download/v1.0.1/apadana_linux_arm64.tar.gz) |
+| SHA-256 manifest | [SHA256SUMS](https://github.com/Karrari-Dev/apadana/releases/download/v1.0.1/SHA256SUMS) |
 
 ## Support and license
 
