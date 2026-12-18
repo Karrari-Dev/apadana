@@ -552,7 +552,11 @@ preimage_restore() {
     (set -o pipefail; export PGOPTIONS='-c client_min_messages=warning'; { printf 'DROP SCHEMA IF EXISTS public CASCADE;\nCREATE SCHEMA public;\n'; gzip -dc "$PREIMAGE/database.sql.gz"; } | runuser -u postgres -- "$psql" -h /run/apadana/postgresql -U postgres -d apadana -v ON_ERROR_STOP=1 -1 -q >/dev/null) || return 1
   fi
   while IFS=$'\t' read -r target archive; do
-    rm -rf -- "$target" || return 1
+    if [[ -n $archive && -d $target && ! -L $target && $(tar -tvf "$PREIMAGE/$archive") == d* ]]; then
+      find "$target" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + || return 1
+    else
+      rm -rf -- "$target" || return 1
+    fi
     if [[ -n $archive ]]; then
       tar --acls --xattrs --numeric-owner -xpf "$PREIMAGE/$archive" -C "$(dirname "$target")" || return 1
     fi
