@@ -760,6 +760,19 @@ func recordRemoteUsage(ctx context.Context, tx pgx.Tx, nodeID int64, username, o
 	} else if err != nil {
 		return 0, err
 	} else {
+		if storedOwner != "" && storedOwner == owner && storedEpoch == resourceUsageEpoch(storedOwner) && epoch != storedEpoch {
+			return 0, nil
+		}
+		if storedOwner != "" && storedOwner != owner {
+			var current bool
+			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_accounts
+ WHERE username=$1 AND NOT deleted AND resource_id=NULLIF($2,'')::uuid)`, username, owner).Scan(&current); err != nil || !current {
+				return 0, err
+			}
+		}
+		if owner != "" && epoch == resourceUsageEpoch(owner) && storedOwner != owner {
+			markUp, markDown = 0, 0
+		}
 		sameEpoch := epoch != "" && storedEpoch == epoch
 		newUp, newMarkUp, upDelta = foldRemoteReport(accountedUp, markUp, rawUp, sameEpoch)
 		newDown, newMarkDown, downDelta = foldRemoteReport(accountedDown, markDown, rawDown, sameEpoch)

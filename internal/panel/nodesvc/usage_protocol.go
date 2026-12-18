@@ -2,6 +2,7 @@ package nodesvc
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"sort"
@@ -10,6 +11,14 @@ import (
 	"apadana.local/apadana/internal/domain/command"
 	"github.com/jackc/pgx/v5"
 )
+
+// A reused login keeps its accumulated total, but its reporting cursor moves
+// to counters keyed by the new account ID. Old name-based reports may still
+// grow when the previous VPN process delivers its final counters.
+func resourceUsageEpoch(owner string) string {
+	sum := sha256.Sum256([]byte("apadana remote usage resource " + owner))
+	return hex.EncodeToString(sum[:16])
+}
 
 type ProtocolUserUsage struct {
 	Epoch  string              `json:"epoch"`
@@ -68,6 +77,7 @@ func (s *Service) recordHeartbeatUsage(ctx context.Context, nodeID int64, beat H
 	type change struct {
 		name, owner string
 		pair        [2]int64
+		resource    bool
 	}
 	updates := make([]change, 0)
 	protocols := protocolUsageCounts(beat.ProtocolUsage)
@@ -92,8 +102,12 @@ func (s *Service) recordHeartbeatUsage(ctx context.Context, nodeID int64, beat H
 		} else if stored != "" && stored != live {
 			continue
 		}
-		if !row.unchangedByEpoch(owner, epoch, pair[0], pair[1]) {
-			updates = append(updates, change{name: username, owner: owner, pair: pair})
+		resource := owner != "" && row.found && (stored != owner || row.protocolEpoch == resourceUsageEpoch(owner))
+		if resource && epoch == "" {
+			continue
+		}
+		if resource || !row.unchangedByEpoch(owner, epoch, pair[0], pair[1]) {
+			updates = append(updates, change{name: username, owner: owner, pair: pair, resource: resource})
 		}
 	}
 	if len(updates) == 0 && len(protocols) == 0 {
@@ -106,8 +120,19 @@ func (s *Service) recordHeartbeatUsage(ctx context.Context, nodeID int64, beat H
 		if err := tx.QueryRow(ctx, `SELECT id FROM remote_nodes WHERE id=$1 FOR NO KEY UPDATE`, nodeID).Scan(&locked); err != nil {
 			return err
 		}
+		if err := recordRemoteProtocolUsage(ctx, tx, nodeID, protocols); err != nil {
+			return err
+		}
 		for _, update := range updates {
-			delta, err := recordRemoteUsage(ctx, tx, nodeID, update.name, update.owner, epoch, update.pair[0], update.pair[1])
+			cursor := epoch
+			if update.resource {
+				cursor = resourceUsageEpoch(update.owner)
+				if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(upload_bytes),0)::bigint, COALESCE(SUM(download_bytes),0)::bigint
+ FROM remote_usage_protocols WHERE node_id=$1 AND user_id=$2::uuid`, nodeID, update.owner).Scan(&update.pair[0], &update.pair[1]); err != nil {
+					return err
+				}
+			}
+			delta, err := recordRemoteUsage(ctx, tx, nodeID, update.name, update.owner, cursor, update.pair[0], update.pair[1])
 			if err != nil {
 				return err
 			}
@@ -115,7 +140,7 @@ func (s *Service) recordHeartbeatUsage(ctx context.Context, nodeID int64, beat H
 				deltas[update.name] = delta
 			}
 		}
-		return recordRemoteProtocolUsage(ctx, tx, nodeID, protocols)
+		return nil
 	})
 	if err != nil {
 		return err
