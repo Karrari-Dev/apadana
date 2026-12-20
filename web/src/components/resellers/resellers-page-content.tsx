@@ -61,7 +61,8 @@ import {
   type SpeedUnit,
 } from "@/lib/speed-units";
 import { fromDateInputValue, fromExpiryDays, toDateInputValue } from "@/lib/user-expiry";
-import type { ResellerListItem } from "@/types/api";
+import type { ResellerListItem, TieredSpeedConfig } from "@/types/api";
+import { UserTieredSpeedSection, defaultTieredSpeedConfig, validateTieredSpeedConfig } from "@/components/speed-tiers/user-tiered-speed-section";
 import shellStyles from "@/components/layout/panel-shell.module.css";
 import userStyles from "@/components/users/users.module.css";
 
@@ -105,6 +106,8 @@ interface ResellerFormState {
   expiryDirty: boolean;
   speedValue: string;
   speedUnit: SpeedUnit;
+  allowTieredSpeed: boolean;
+  tieredSpeed: TieredSpeedConfig;
   protocols: Record<string, boolean>;
   nodeIds: number[];
   note: string;
@@ -127,6 +130,8 @@ const emptyForm: ResellerFormState = {
   expiryDirty: false,
   speedValue: "",
   speedUnit: "mbps",
+  allowTieredSpeed: false,
+  tieredSpeed: defaultTieredSpeedConfig(null),
   protocols: { openvpn: false, wireguard: false, anyconnect: false, l2tp: false },
   nodeIds: [],
   note: "",
@@ -277,6 +282,20 @@ export function ResellersPageContent() {
       if (speedLimitKbps === "invalid") {
         throw new Error(t("resellers.invalidSpeedLimit"));
       }
+      const maxTierMbps = speedLimitKbps != null && speedLimitKbps > 0 ? Math.floor(speedLimitKbps / 1000) : null;
+      const tierErr = validateTieredSpeedConfig(form.tieredSpeed, maxTierMbps);
+      if (tierErr === "non_decreasing_speed") {
+        throw new Error(t("tieredSpeed.decreasingError"));
+      }
+      if (tierErr === "exceeds_max_speed") {
+        throw new Error(t("tieredSpeed.exceedsMaxSpeedError", { max: maxTierMbps ?? 0 }));
+      }
+      if (tierErr) {
+        throw new Error(t("tieredSpeed.invalidTiersError"));
+      }
+      const tieredPayload: TieredSpeedConfig = form.tieredSpeed.enabled
+        ? { ...form.tieredSpeed, tiers: [...form.tieredSpeed.tiers].sort((a, b) => a.threshold - b.threshold) }
+        : { ...form.tieredSpeed, enabled: false };
       if (!form.panelPort.trim() || !form.subPort.trim() || form.panelPort.trim() === form.subPort.trim()) {
         throw new Error(t("resellers.portsRequired"));
       }
@@ -305,6 +324,8 @@ export function ResellersPageContent() {
           clear_expires_at: expiresAt === undefined ? undefined : expiresAt === null,
           speed_limit_kbps: speedLimitKbps,
           clear_speed_limit: speedLimitKbps == null,
+          allow_tiered_speed: form.allowTieredSpeed,
+          tiered_speed: tieredPayload,
           allowed_protocols: allowedProtocols,
           allowed_node_ids: form.nodeIds,
           note: form.note.trim(),
@@ -330,6 +351,8 @@ export function ResellersPageContent() {
         cap_allocation: capAllocation,
         expires_at: expiresAt,
         speed_limit_kbps: speedLimitKbps,
+        allow_tiered_speed: form.allowTieredSpeed,
+        tiered_speed: tieredPayload,
         allowed_protocols: allowedProtocols,
         allowed_node_ids: form.nodeIds,
         note: form.note.trim(),
@@ -456,6 +479,8 @@ export function ResellersPageContent() {
       expiryDirty: false,
       speedValue: fromKbps.value == null ? "" : String(fromKbps.value),
       speedUnit: fromKbps.unit,
+      allowTieredSpeed: Boolean(item.allow_tiered_speed),
+      tieredSpeed: defaultTieredSpeedConfig(item.tiered_speed),
       protocols,
       nodeIds: [...item.allowed_node_ids],
       note: item.note ?? "",
@@ -624,7 +649,7 @@ export function ResellersPageContent() {
       </Card>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent data-users-modal="form" className={`apd-neo-tokens ${shellStyles.dialog} ${userStyles.dialog}`}>
+        <DialogContent data-users-modal="form" className={`apd-neo-tokens min-h-0 overflow-hidden ${shellStyles.dialog} ${userStyles.dialog}`}>
           <DialogHeader className={userStyles.dialogHeader}>
             <DialogTitle>{editing ? t("resellers.edit") : t("resellers.create")}</DialogTitle>
             <DialogDescription className="sr-only">
@@ -811,6 +836,30 @@ export function ResellersPageContent() {
                     </QuantityWithUnit>
                     <p className="text-xs text-muted-foreground">{t("resellers.speedLimitHint")}</p>
                   </div>
+                  <div className="sm:col-span-2 flex items-start justify-between gap-3 border-t border-border pt-4 mt-1">
+                    <div className="space-y-0.5">
+                      <Label htmlFor="resellerAllowTieredSpeed" className="text-sm font-semibold">{t("resellers.allowTieredSpeed")}</Label>
+                      <p className="text-xs text-muted-foreground">{t("resellers.allowTieredSpeedHint")}</p>
+                    </div>
+                    <Switch
+                      id="resellerAllowTieredSpeed"
+                      checked={form.allowTieredSpeed}
+                      onCheckedChange={(checked) => setForm((f) => ({ ...f, allowTieredSpeed: checked }))}
+                    />
+                  </div>
+                  <UserTieredSpeedSection
+                    value={form.tieredSpeed}
+                    hasFiniteVolume={true}
+                    open={dialogOpen}
+                    switchId="reseller_tiered_speed_enabled"
+                    title={t("resellers.enforcedTieredSpeed")}
+                    subtitle={t("resellers.enforcedTieredSpeedHint")}
+                    maxSpeedMbps={(() => {
+                      const parsed = parseSpeedLimitKbps(form.speedValue, form.speedUnit);
+                      return typeof parsed === "number" && parsed > 0 ? Math.floor(parsed / 1000) : null;
+                    })()}
+                    onChange={(next) => setForm((f) => ({ ...f, tieredSpeed: next }))}
+                  />
                 </div>
               </FormSection>
 

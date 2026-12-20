@@ -16,7 +16,7 @@ import {
   API_KEY_HEADER,
   API_KEY_PLACEHOLDER,
   DEFAULT_RATE_LIMIT_PER_MINUTE,
-  DOCUMENTED_ENDPOINTS,
+  getDocumentedEndpoints,
   type HttpMethod,
 } from "@/lib/api-docs/endpoints";
 import {
@@ -28,7 +28,8 @@ import {
   type ExampleLang,
 } from "@/lib/api-docs/examples";
 import { canReadApiKeys } from "@/lib/permissions";
-import { panelPath } from "@/lib/panel-path";
+import { usePanelPath } from "@/components/providers/panel-prefix-provider";
+import { useResellerScope } from "@/hooks/use-reseller-scope";
 
 const METHOD_VARIANT: Record<HttpMethod, "success" | "accent" | "warning" | "destructive" | "muted"> = {
   GET: "success",
@@ -45,6 +46,18 @@ function prettyJson(value: unknown): string {
 export function ApiDocsPageContent() {
   const { t } = useI18n();
   const session = useAdminSession();
+  const { isReseller, allowedProtocols, me } = useResellerScope();
+  const path = usePanelPath();
+  const endpoints = useMemo(
+    () =>
+      getDocumentedEndpoints({
+        isReseller,
+        allowTieredSpeed: Boolean(me?.allow_tiered_speed),
+        allowedProtocols,
+        resellerEnforcedTieredSpeed: Boolean(me?.tiered_speed?.enabled),
+      }),
+    [isReseller, me?.allow_tiered_speed, me?.tiered_speed?.enabled, allowedProtocols],
+  );
   const origin = panelOrigin();
   const [lang, setLang] = useState<ExampleLang>("python");
   const curl = useMemo(() => quickstartCurl(origin), [origin]);
@@ -74,7 +87,7 @@ export function ApiDocsPageContent() {
         description={t("apiDocs.description")}
         actions={
           <Button asChild variant="outline" size="sm" className="w-full sm:w-auto">
-            <Link href={panelPath("/api-keys")}>
+            <Link href={path("/api-keys")}>
               <KeyRound className="me-1.5 h-4 w-4" />
               {t("apiDocs.manageKeys")}
             </Link>
@@ -103,7 +116,7 @@ export function ApiDocsPageContent() {
       <section className="min-w-0 space-y-4">
         <h2 className="text-lg font-semibold">{t("apiDocs.endpoints.title")}</h2>
         <div className="space-y-3">
-          {DOCUMENTED_ENDPOINTS.map((endpoint) => (
+          {endpoints.map((endpoint) => (
             <Card key={`${endpoint.method}:${endpoint.path}`} className="enterprise-card">
               <CardHeader className="space-y-2">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">

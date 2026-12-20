@@ -38,9 +38,12 @@ export function ResellerTable({ items, renderActions }: {
                   {item.panel_listening === false ? <span className={styles.portClosed}>{t("resellers.portClosed")}</span> : null}
                 </th>
                 <td>
-                  <Badge variant={item.expired ? "destructive" : item.is_active ? "success" : "outline"}>
-                    {item.expired ? t("resellers.expired") : t(item.is_active ? "common.active" : "common.disabled")}
-                  </Badge>
+                  {(() => {
+                    const rState = item.expired ? "expired" : item.stats.pool_exceeded ? "exhausted" : !item.is_active ? "disabled" : "active";
+                    const rVariant = rState === "active" ? "success" : rState === "expired" ? "warning" : rState === "exhausted" ? "destructive" : "muted";
+                    const rLabel = rState === "disabled" ? t("common.disabled") : rState === "expired" ? t("resellers.expired") : rState === "exhausted" ? t("resellers.poolFull") : t("common.active");
+                    return <Badge variant={rVariant}>{rLabel}</Badge>;
+                  })()}
                 </td>
                 <td>
                   <bdi>{item.stats.user_count}/{item.max_users ?? unlimited}</bdi>
@@ -56,7 +59,7 @@ export function ResellerTable({ items, renderActions }: {
                   {item.stats.pool_exceeded ? <Badge variant="destructive" className={styles.note}>{t("resellers.poolFull")}</Badge> : null}
                 </td>
                 <td className={item.expired ? "text-destructive" : undefined}>{item.expires_at ? formatDate(item.expires_at) : unlimited}</td>
-                <td><bdi>{item.speed_limit_kbps ? formatSpeedLimit(item.speed_limit_kbps) : unlimited}</bdi></td>
+                <td><bdi>{item.speed_limit_kbps ? formatSpeedLimit(item.speed_limit_kbps) : unlimited}</bdi>{item.tiered_speed?.enabled ? <Badge variant="warning" className={styles.note}>{t("resellers.enforcedTieredBadge")}</Badge> : null}{item.allow_tiered_speed ? <Badge variant="secondary" className={styles.note}>{t("resellers.allowTieredBadge")}</Badge> : null}</td>
                 <td>{item.allowed_node_ids.length ? t("resellers.nodeCount", { count: item.allowed_node_ids.length }) : t("resellers.allNodes")}</td>
                 <td>
                   <div className={styles.protocols}>{item.allowed_protocols.length ? item.allowed_protocols.map((protocol) => (

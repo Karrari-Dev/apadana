@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"apadana.local/apadana/internal/domain/speedtier"
 	"apadana.local/apadana/internal/panel/identity"
 	"apadana.local/apadana/internal/panel/resellersvc"
 	"apadana.local/apadana/internal/panel/users"
@@ -174,6 +175,12 @@ func (h *resellerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			item, err = h.store.Get(r.Context(), id)
 			if err != nil {
+				writeResellerError(w, err)
+				return
+			}
+		}
+		if rec.TouchTieredSpeed || rec.TouchSpeed || rec.ClearSpeed {
+			if err = h.users.ReconcileResellerUsersTieredSpeed(r.Context(), id); err != nil {
 				writeResellerError(w, err)
 				return
 			}
@@ -502,6 +509,16 @@ func (h *resellerHandler) readRecord(w http.ResponseWriter, r *http.Request, upd
 	}
 	if value, ok := raw["clear_speed_limit"]; ok {
 		readField(value, &rec.ClearSpeed)
+	}
+	if value, ok := raw["allow_tiered_speed"]; ok {
+		rec.TouchAllowTieredSpeed = true
+		readField(value, &rec.AllowTieredSpeed)
+	}
+	if value, ok := raw["tiered_speed"]; ok {
+		rec.TouchTieredSpeed = true
+		var cfg speedtier.Config
+		readField(value, &cfg)
+		rec.TieredSpeed = &cfg
 	}
 	if value, ok := raw["allowed_protocols"]; ok {
 		readField(value, &rec.Protocols)

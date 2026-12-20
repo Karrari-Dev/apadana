@@ -15,14 +15,16 @@ export function ResellerListCard({ item, actions }: {
 }) {
   const { t } = useI18n();
   const pool = item.traffic_pool_bytes ?? 0;
-  const status = item.expired ? t("resellers.expired") : t(item.is_active ? "common.active" : "common.disabled");
+  const rState = item.expired ? "expired" : item.stats.pool_exceeded ? "exhausted" : !item.is_active ? "disabled" : "active";
+  const rVariant = rState === "active" ? "success" : rState === "expired" ? "warning" : rState === "exhausted" ? "destructive" : "muted";
+  const status = rState === "disabled" ? t("common.disabled") : rState === "expired" ? t("resellers.expired") : rState === "exhausted" ? t("resellers.poolFull") : t("common.active");
   const unlimited = t("common.unlimited");
 
   return (
     <article className={styles.card}>
       <header className={styles.header}>
         <h3 className="user-name" dir="auto">{item.username}</h3>
-        <Badge variant={item.expired ? "destructive" : item.is_active ? "success" : "outline"}>{status}</Badge>
+        <Badge variant={rVariant}>{status}</Badge>
       </header>
       <dl className={styles.metrics}>
         <div>
@@ -44,7 +46,7 @@ export function ResellerListCard({ item, actions }: {
         </div>
         <div>
           <dt>{t("resellers.colSpeed")}</dt>
-          <dd><bdi>{item.speed_limit_kbps ? formatSpeedLimit(item.speed_limit_kbps) : unlimited}</bdi></dd>
+          <dd className="flex flex-wrap items-center gap-1.5"><bdi>{item.speed_limit_kbps ? formatSpeedLimit(item.speed_limit_kbps) : unlimited}</bdi>{item.tiered_speed?.enabled ? <Badge variant="warning">{t("resellers.enforcedTieredBadge")}</Badge> : null}{item.allow_tiered_speed ? <Badge variant="secondary">{t("resellers.allowTieredBadge")}</Badge> : null}</dd>
         </div>
         <div>
           <dt>{t("resellers.quotaNodes")}</dt>
@@ -62,7 +64,7 @@ export function ResellerListCard({ item, actions }: {
           {item.panel_listening === false ? <Badge variant="destructive">{t("resellers.portClosed")}</Badge> : null}
           {item.stats.pool_exceeded ? <Badge variant="destructive">{t("resellers.poolFull")}</Badge> : null}
           {item.cap_allocation && item.stats.unlimited_user_count > 0 ? (
-            <Badge variant="destructive">{t("resellers.unlimitedUsersBadge", { count: item.stats.unlimited_user_count })}</Badge>
+            <Badge variant="warning">{t("resellers.unlimitedUsersBadge", { count: item.stats.unlimited_user_count })}</Badge>
           ) : null}
         </div>
       ) : null}
