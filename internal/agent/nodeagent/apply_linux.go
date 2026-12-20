@@ -237,7 +237,7 @@ func writeL2TP(cfg Config) error {
 	if err := writeNodeSessionScripts(); err != nil {
 		return err
 	}
-	options := "require-mschap-v2\nauth\nrefuse-pap\nrefuse-eap\nrefuse-mschap\nms-dns 8.8.8.8\nms-dns 1.1.1.1\nnoipv6\nmtu 1400\nmru 1400\nnodefaultroute\nnoipdefault\nnobsdcomp\nnovj\nnovjccomp\nnopcomp\nnoaccomp\nnoccp\nlcp-echo-interval 30\nlcp-echo-failure 5\nip-up-script " + filepath.Join(dir, "session-up") + "\nip-down-script " + filepath.Join(dir, "session-down") + "\n"
+	options := "require-mschap-v2\nauth\nrefuse-pap\nrefuse-eap\nrefuse-mschap\nms-dns 8.8.8.8\nms-dns 1.1.1.1\nnoipv6\nmtu 1280\nmru 1280\nnodefaultroute\nnoipdefault\nnobsdcomp\nnovj\nnovjccomp\nnopcomp\nnoaccomp\nnoccp\nlcp-echo-interval 30\nlcp-echo-failure 5\nip-up-script " + filepath.Join(dir, "session-up") + "\nip-down-script " + filepath.Join(dir, "session-down") + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "xl2tpd.conf"), []byte(conf), 0600); err != nil {
 		return err
 	}

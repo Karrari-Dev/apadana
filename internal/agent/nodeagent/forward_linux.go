@@ -145,16 +145,20 @@ func ensureForward(ctx context.Context, cfg Config) error {
 			pools = append(pools, prefix.Masked().String())
 		}
 	}
+	cmd := exec.CommandContext(ctx, "nft", "-f", "-")
+	cmd.Stdin = strings.NewReader(nodeForwardRules(egress, pools))
+	return cmd.Run()
+}
+
+func nodeForwardRules(egress string, pools []string) string {
 	var rules strings.Builder
 	rules.WriteString("table inet apadana_node\nflush table inet apadana_node\n")
 	rules.WriteString("table inet apadana_node {\n chain postrouting {\n type nat hook postrouting priority srcnat; policy accept;\n")
 	for _, pool := range pools {
 		fmt.Fprintf(&rules, " ip saddr %s oifname \"%s\" masquerade\n", pool, egress)
 	}
-	rules.WriteString(" }\n}\n")
-	cmd := exec.CommandContext(ctx, "nft", "-f", "-")
-	cmd.Stdin = strings.NewReader(rules.String())
-	return cmd.Run()
+	rules.WriteString(" }\n chain forward {\n type filter hook forward priority mangle; policy accept;\n tcp flags syn / syn,rst tcp option maxseg size set rt mtu\n }\n}\n")
+	return rules.String()
 }
 
 func defaultRoute(ctx context.Context) string {

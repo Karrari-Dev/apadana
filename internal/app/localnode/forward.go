@@ -16,11 +16,13 @@ func transitProgram(egress string) (string, bool) {
 	for _, pool := range transitPools {
 		body += fmt.Sprintf("add rule ip apadana_transit postrouting oifname %q ip saddr %s masquerade\n", egress, pool)
 	}
+	body += "add chain ip apadana_transit forward { type filter hook forward priority mangle ; policy accept ; }\n"
+	body += "add rule ip apadana_transit forward tcp flags syn / syn,rst tcp option maxseg size set rt mtu\n"
 	return body, true
 }
 
 func transitReady(list, egress string) bool {
-	if !validEgress(egress) || !strings.Contains(list, "masquerade") || !strings.Contains(list, egress) {
+	if !validEgress(egress) || !strings.Contains(list, "masquerade") || !strings.Contains(list, egress) || !strings.Contains(list, "forward") || !strings.Contains(list, "maxseg size set rt mtu") {
 		return false
 	}
 	for _, pool := range transitPools {

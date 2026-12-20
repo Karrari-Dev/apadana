@@ -35,7 +35,7 @@ func ProductConfig() []byte {
 }
 
 func ProductPPPOptions() []byte {
-	return []byte("require-mschap-v2\nauth\nrefuse-pap\nrefuse-eap\nrefuse-mschap\nms-dns 8.8.8.8\nms-dns 1.1.1.1\nnoipv6\nmtu 1400\nmru 1400\nnodefaultroute\nnoipdefault\nnobsdcomp\nnovj\nnovjccomp\nnopcomp\nnoaccomp\nnoccp\nlcp-echo-interval 30\nlcp-echo-failure 5\nip-up-script /var/lib/apadana/l2tp/session-up\nip-down-script /var/lib/apadana/l2tp/session-down\n")
+	return []byte("require-mschap-v2\nauth\nrefuse-pap\nrefuse-eap\nrefuse-mschap\nms-dns 8.8.8.8\nms-dns 1.1.1.1\nnoipv6\nmtu 1280\nmru 1280\nnodefaultroute\nnoipdefault\nnobsdcomp\nnovj\nnovjccomp\nnopcomp\nnoaccomp\nnoccp\nlcp-echo-interval 30\nlcp-echo-failure 5\nip-up-script /var/lib/apadana/l2tp/session-up\nip-down-script /var/lib/apadana/l2tp/session-down\n")
 }
 
 func sessionUpScript() []byte {

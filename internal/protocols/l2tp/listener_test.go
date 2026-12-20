@@ -18,7 +18,7 @@ func TestProductConfigIsTheUDPListener(t *testing.T) {
 		t.Fatal("product config")
 	}
 	opts := ProductPPPOptions()
-	if !bytes.Contains(opts, []byte("require-mschap-v2\n")) || !bytes.Contains(opts, []byte("auth\n")) || !bytes.Contains(opts, []byte("refuse-pap\n")) || !bytes.Contains(opts, []byte("refuse-eap\n")) || !bytes.Contains(opts, []byte("refuse-mschap\n")) || !bytes.Contains(opts, []byte("ms-dns 8.8.8.8\n")) || !bytes.Contains(opts, []byte("ms-dns 1.1.1.1\n")) || !bytes.Contains(opts, []byte("noipv6\n")) || !bytes.Contains(opts, []byte("noccp\n")) || !bytes.Contains(opts, []byte("lcp-echo-interval 30\n")) || !bytes.Contains(opts, []byte("lcp-echo-failure 5\n")) || bytes.Contains(opts, []byte("require-chap")) {
+	if !bytes.Contains(opts, []byte("require-mschap-v2\n")) || !bytes.Contains(opts, []byte("auth\n")) || !bytes.Contains(opts, []byte("refuse-pap\n")) || !bytes.Contains(opts, []byte("refuse-eap\n")) || !bytes.Contains(opts, []byte("refuse-mschap\n")) || !bytes.Contains(opts, []byte("ms-dns 8.8.8.8\n")) || !bytes.Contains(opts, []byte("ms-dns 1.1.1.1\n")) || !bytes.Contains(opts, []byte("noipv6\n")) || !bytes.Contains(opts, []byte("mtu 1280\n")) || !bytes.Contains(opts, []byte("mru 1280\n")) || bytes.Contains(opts, []byte("mtu 1400")) || bytes.Contains(opts, []byte("mru 1400")) || !bytes.Contains(opts, []byte("noccp\n")) || !bytes.Contains(opts, []byte("lcp-echo-interval 30\n")) || !bytes.Contains(opts, []byte("lcp-echo-failure 5\n")) || bytes.Contains(opts, []byte("require-chap")) {
 		t.Fatal("product ppp options")
 	}
 	if bytes.Contains(body, []byte("443")) || bytes.Contains(ProductPPPOptions(), []byte("443")) || bytes.Contains(body, []byte("debug")) {
