@@ -99,25 +99,77 @@ func (s *Store) Access(hostport string) string {
 	v := s.Read()
 	panelPort := strconv.Itoa(v.UIPort)
 	subPort := strconv.Itoa(v.SubPort)
-	pending := strconv.Itoa(s.PendingPort())
+	pendingPort := s.PendingPort()
+	pending := strconv.Itoa(pendingPort)
 	for _, row := range s.rows() {
 		if row.Status != "active" || !strings.EqualFold(host, row.Hostname) || !s.healthyMaterial(row) {
 			continue
 		}
-		if row.ResellerID == 0 && row.Surface == "panel" && (port == "" || port == panelPort || port == pending) {
+		if row.ResellerID == 0 && row.Surface == "panel" && (port == "" || port == panelPort || (pendingPort > 0 && port == pending)) {
 			return "panel-tls"
 		}
 		if row.ResellerID == 0 && row.Surface == "subscription" && (port == "" || port == subPort) {
 			return "subscription-tls"
 		}
 	}
-	if port != "" && port != panelPort {
-		return ""
+	isPanelPort := port == "" || port == panelPort || (pendingPort > 0 && port == pending)
+	isSubPort := port == subPort || (port == "" && (v.SubPort == 80 || v.SubPort == 443))
+	if isSubPort && s.primaryHost("subscription", 0) != "" {
+		return "deny"
 	}
-	if s.primaryHost("panel", 0) == "" {
-		return ""
+	if isPanelPort && s.primaryHost("panel", 0) != "" {
+		return "deny"
 	}
-	return "deny"
+	return ""
+}
+
+func (s *Store) PlainAuthority(hostport string) bool {
+	host, port, err := net.SplitHostPort(hostport)
+	if err != nil {
+		host = hostport
+		port = ""
+	}
+	host = strings.Trim(host, "[]")
+	if host == "" {
+		return false
+	}
+	v := s.Read()
+	panelPort := s.ListenPort()
+	pendingPort := s.PendingPort()
+	onSubPort := v.SubPort > 0 && (port == strconv.Itoa(v.SubPort) || (port == "" && v.SubPort == 80))
+	subLocked := s.primaryHost("subscription", 0) != "" || (v.SubPort == panelPort && s.primaryHost("panel", 0) != "")
+	if onSubPort && !subLocked {
+		if (v.SubAddress != "" && strings.EqualFold(host, v.SubAddress)) || (v.ServerAddress != "" && strings.EqualFold(host, v.ServerAddress)) {
+			return true
+		}
+	}
+	onPanelPort := (panelPort > 0 && (port == strconv.Itoa(panelPort) || (port == "" && panelPort == 80))) || (pendingPort > 0 && port == strconv.Itoa(pendingPort))
+	if onPanelPort && s.primaryHost("panel", 0) == "" {
+		return v.ServerAddress != "" && strings.EqualFold(host, v.ServerAddress)
+	}
+	return false
+}
+
+func (s *Store) PlainPanelAuthority(hostport string) bool {
+	host, port, err := net.SplitHostPort(hostport)
+	if err != nil {
+		host = hostport
+		port = ""
+	}
+	host = strings.Trim(host, "[]")
+	if host == "" {
+		return false
+	}
+	v := s.Read()
+	if v.ServerAddress == "" || !strings.EqualFold(host, v.ServerAddress) {
+		return false
+	}
+	if s.primaryHost("panel", 0) != "" {
+		return false
+	}
+	panelPort := s.ListenPort()
+	pendingPort := s.PendingPort()
+	return (panelPort > 0 && (port == strconv.Itoa(panelPort) || (port == "" && panelPort == 80))) || (pendingPort > 0 && port == strconv.Itoa(pendingPort))
 }
 
 func (s *Store) healthyMaterial(row sslBinding) bool {

@@ -24,7 +24,9 @@ const RESERVED_ROOTS = new Set([
   "sub",
   "dev",
   "_next",
+  "favicon",
   "favicon.ico",
+  "static",
 ]);
 
 export const PANEL_ADMIN_ROUTE_ROOTS = new Set([
@@ -85,7 +87,7 @@ export function prefixFromPathname(pathname: string): string {
 export function readCachedPanelPrefix(): string {
   const fromCookie = readPrefixCookie();
   if (fromCookie) return fromCookie;
-  if (typeof window === "undefined") return "";
+  if (typeof window === "undefined" || typeof localStorage === "undefined") return "";
   return normalizePanelPrefix(localStorage.getItem(STORAGE_KEY));
 }
 
@@ -106,7 +108,7 @@ export function readImmediatePanelPrefix(): string {
 
 export function writeCachedPanelPrefix(prefix: string): void {
   const normalized = normalizePanelPrefix(prefix);
-  if (typeof window !== "undefined") {
+  if (typeof window !== "undefined" && typeof localStorage !== "undefined") {
     if (normalized) localStorage.setItem(STORAGE_KEY, normalized);
     else localStorage.removeItem(STORAGE_KEY);
   }

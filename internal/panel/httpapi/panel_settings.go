@@ -15,6 +15,8 @@ import (
 	"apadana.local/apadana/internal/panel/protocolsettings"
 )
 
+var LookupRestoreOperation func(context.Context, string) (string, bool)
+
 type panelSettingsHandler struct {
 	store  *panelsettings.Store
 	ids    *identity.Store
@@ -52,11 +54,20 @@ func (h *panelSettingsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	rest := parts[4:]
 	if len(rest) == 1 && rest[0] == "public" && r.Method == http.MethodGet {
 		v := h.store.Read()
-		writeJSON(w, 200, map[string]any{
+		payload := map[string]any{
 			"path_prefix": v.PathPrefix, "default_locale": v.Locale,
 			"display_calendar": v.Calendar, "display_timezone": v.Timezone,
 			"theme": h.store.Theme(),
-		})
+		}
+		if opID := r.URL.Query().Get("restore_operation_id"); validRestoreOpID(opID) && LookupRestoreOperation != nil {
+			if status, ok := LookupRestoreOperation(r.Context(), opID); ok {
+				payload["restore_operation"] = map[string]string{
+					"operation_id": opID,
+					"status":       status,
+				}
+			}
+		}
+		writeJSON(w, 200, payload)
 		return
 	}
 	if len(rest) == 2 && rest[0] == "subscription" && rest[1] == "public" && r.Method == http.MethodGet {

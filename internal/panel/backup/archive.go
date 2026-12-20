@@ -7,8 +7,11 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
+	"net"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -58,7 +61,7 @@ func ParseCommand(body string) (op, job, source, archive string, ok bool) {
 	if len(parts) == 2 && parts[0] == "create" && ValidID(parts[1]) {
 		return "create", parts[1], "", parts[1], true
 	}
-	if len(parts) == 2 && (parts[0] == "commit" || parts[0] == "rollback") && ValidID(parts[1]) {
+	if len(parts) == 2 && (parts[0] == "commit" || parts[0] == "rollback" || parts[0] == "restart") && ValidID(parts[1]) {
 		return parts[0], parts[1], "", "", true
 	}
 	if len(parts) == 4 && parts[0] == "restore" && (parts[1] == "stored" || parts[1] == "upload") && ValidID(parts[2]) && ValidID(parts[3]) {
@@ -98,6 +101,15 @@ func outputTree(name string) bool {
 	rel := path.Clean(strings.TrimPrefix(name, "/"))
 	const out = "var/lib/apadana/l2tp/backup-out"
 	return rel == out || strings.HasPrefix(rel, out+"/")
+}
+
+func validSSLSymlink(rel, target string) bool {
+	const root = "var/lib/apadana/api/ssl"
+	if !strings.HasPrefix(rel, root+"/") || target == "" || strings.ContainsAny(target, "\x00\\") || strings.HasPrefix(target, "/") || filepath.IsAbs(target) {
+		return false
+	}
+	resolved := path.Clean(path.Join(path.Dir(rel), target))
+	return strings.HasPrefix(resolved, root+"/") && resolved != root
 }
 
 func AllowedIdentity(name string) bool {
@@ -474,4 +486,128 @@ func readGzip(name string) error {
 func writeAll(w io.Writer, body []byte) error {
 	_, err := w.Write(body)
 	return err
+}
+
+func isTransientIdentity(rel string) bool {
+	base := strings.ToLower(path.Base(strings.TrimSuffix(rel, "/")))
+	return strings.HasSuffix(base, ".pid") || strings.HasSuffix(base, ".lock") || strings.HasSuffix(base, ".log")
+}
+
+func adaptHostConfig(rel string, body, existing []byte) []byte {
+	if len(existing) == 0 {
+		return body
+	}
+	switch path.Clean(strings.TrimPrefix(rel, "/")) {
+	case "etc/apadana/local-node.json":
+		return adaptLocalNodeConfig(body, existing)
+	case "etc/apadana/network.json":
+		return adaptNetworkConfig(body, existing)
+	case "etc/apadana/panel-api.json":
+		return adaptPanelAPIConfig(body, existing)
+	default:
+		return body
+	}
+}
+
+func adaptLocalNodeConfig(body, existing []byte) []byte {
+	var restored, current map[string]any
+	if json.Unmarshal(body, &restored) != nil || json.Unmarshal(existing, &current) != nil {
+		return body
+	}
+	changed := false
+	for _, key := range []string{"api_uid", "api_gid"} {
+		if v, ok := current[key]; ok && restored[key] != v {
+			restored[key] = v
+			changed = true
+		}
+	}
+	if s, ok := current["socket_path"].(string); ok && strings.TrimSpace(s) != "" && restored["socket_path"] != s {
+		restored["socket_path"] = s
+		changed = true
+	}
+	if !changed {
+		return body
+	}
+	out, err := json.MarshalIndent(restored, "", "  ")
+	if err != nil {
+		return body
+	}
+	return append(out, '\n')
+}
+
+func adaptNetworkConfig(body, existing []byte) []byte {
+	var restored, current map[string]any
+	if json.Unmarshal(body, &restored) != nil || json.Unmarshal(existing, &current) != nil {
+		return body
+	}
+	rwg, ok1 := restored["wireguard"].(map[string]any)
+	cwg, ok2 := current["wireguard"].(map[string]any)
+	if !ok1 || !ok2 {
+		return body
+	}
+	changed := false
+	if egress, ok := cwg["egress_interface"].(string); ok && strings.TrimSpace(egress) != "" && rwg["egress_interface"] != egress {
+		rwg["egress_interface"] = egress
+		changed = true
+	}
+	if re, ok := rwg["endpoint"].(string); ok {
+		if ce, ok := cwg["endpoint"].(string); ok {
+			rHost, rPort, rErr := net.SplitHostPort(strings.TrimSpace(re))
+			cHost, _, cErr := net.SplitHostPort(strings.TrimSpace(ce))
+			if rErr == nil && cErr == nil && net.ParseIP(rHost) != nil && net.ParseIP(cHost) != nil && rHost != cHost {
+				rwg["endpoint"] = net.JoinHostPort(cHost, rPort)
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return body
+	}
+	out, err := json.MarshalIndent(restored, "", "  ")
+	if err != nil {
+		return body
+	}
+	return append(out, '\n')
+}
+
+func adaptPanelAPIConfig(body, existing []byte) []byte {
+	var restored, current map[string]any
+	if json.Unmarshal(body, &restored) != nil || json.Unmarshal(existing, &current) != nil {
+		return body
+	}
+	ro, ok1 := restored["origin"].(string)
+	co, ok2 := current["origin"].(string)
+	if !ok1 || !ok2 {
+		return body
+	}
+	ru, rErr := url.Parse(strings.TrimSpace(ro))
+	cu, cErr := url.Parse(strings.TrimSpace(co))
+	if rErr != nil || cErr != nil || ru.Scheme != "http" {
+		return body
+	}
+	rHost := ru.Hostname()
+	cHost := cu.Hostname()
+	if net.ParseIP(rHost) == nil || net.ParseIP(cHost) == nil || rHost == cHost {
+		return body
+	}
+	if port := ru.Port(); port != "" {
+		ru.Host = net.JoinHostPort(cHost, port)
+	} else if strings.Contains(cHost, ":") {
+		ru.Host = "[" + cHost + "]"
+	} else {
+		ru.Host = cHost
+	}
+	restored["origin"] = ru.String()
+	out, err := json.MarshalIndent(restored, "", "  ")
+	if err != nil {
+		return body
+	}
+	return append(out, '\n')
+}
+
+func staleOpenVPNTCPFiles(hasMain, hasTCP bool) []string {
+	if !hasMain || hasTCP {
+		return nil
+	}
+	return []string{"/var/lib/apadana/openvpn/server-tcp.conf", "/var/lib/apadana/openvpn/mgmt-tcp.sock"}
 }

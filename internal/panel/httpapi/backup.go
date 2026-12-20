@@ -35,6 +35,9 @@ func NewBackupHandler(pool *pgxpool.Pool, ids *identity.Store, origin, runtime s
 	if err != nil {
 		return nil, err
 	}
+	LookupRestoreOperation = func(_ context.Context, opID string) (string, bool) {
+		return readRestoreOp(runtime, opID)
+	}
 	return &backupHandler{pool: pool, ids: ids, origin: canonical, runtime: runtime, root: root}, nil
 }
 
@@ -140,7 +143,11 @@ func (h *backupHandler) start(w http.ResponseWriter, admin identity.Admin, kind,
 		WriteAudit(ctx, panellog.Audit{Actor: admin.ID, Action: action, TargetType: "system", Target: archiveID})
 	}
 	go h.run(id, admin.ID, kind, archiveID, source)
-	writeJSON(w, http.StatusAccepted, map[string]string{"job_id": id, "status": "pending", "job_type": kind})
+	payload := map[string]string{"job_id": id, "status": "pending", "job_type": kind}
+	if kind == "restore" {
+		payload["operation_id"] = restoreOperationID(id)
+	}
+	writeJSON(w, http.StatusAccepted, payload)
 }
 
 func (h *backupHandler) run(id string, owner int64, kind, archiveID, source string) {
@@ -160,6 +167,9 @@ func (h *backupHandler) run(id string, owner int64, kind, archiveID, source stri
 	}
 	cancelAsk()
 	if err != nil {
+		if kind == "restore" {
+			writeRestoreOp(h.runtime, restoreOperationID(id), "failed")
+		}
 		_ = backup.FinishOwned(ctx, h.pool, id, owner, kind, archiveID, "failed", "backup failed", map[string]any{})
 		return
 	}
@@ -198,12 +208,31 @@ func (h *backupHandler) run(id string, owner int64, kind, archiveID, source stri
 		if errors.Is(err, backup.ErrArchive) {
 			message = "invalid backup"
 		}
+		if kind == "restore" {
+			writeRestoreOp(h.runtime, restoreOperationID(id), "failed")
+		}
 		_ = backup.FinishOwned(ctx, h.pool, id, owner, kind, archiveID, "failed", message, map[string]any{})
 		return
 	}
 	if kind == "restore" {
+		opID := restoreOperationID(id)
 		_ = backup.FailOpen(ctx, h.pool)
-		_ = backup.FinishOwned(ctx, h.pool, id, owner, kind, archiveID, "completed", "", map[string]any{"id": archiveID, "message": "restore completed", "log_tail": ""})
+		result := map[string]any{"id": archiveID, "operation_id": opID, "message": "restore completed", "log_tail": ""}
+		var uiPort int
+		var pathPrefix string
+		if err := h.pool.QueryRow(ctx, "SELECT ui_port, path_prefix FROM panel_settings WHERE id = 1").Scan(&uiPort, &pathPrefix); err == nil {
+			if uiPort > 0 {
+				result["ui_port"] = uiPort
+			}
+			result["path_prefix"] = pathPrefix
+		}
+		_ = backup.FinishOwned(ctx, h.pool, id, owner, kind, archiveID, "completed", "", result)
+		writeRestoreOp(h.runtime, opID, "completed")
+		if RequestBackup != nil {
+			ask3, cancel3 := context.WithTimeout(h.root, 15*time.Second)
+			_ = RequestBackup(ask3, "restart:"+id)
+			cancel3()
+		}
 		return
 	}
 	info, err := os.Stat(filepath.Join(backup.OutputDir(h.runtime), archiveID+".tar.gz"))
@@ -428,4 +457,58 @@ func backupRoute(path string) (string, string, bool) {
 func regularFile(path string) bool {
 	info, err := os.Lstat(path)
 	return err == nil && info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0
+}
+
+type restoreOpState struct {
+	OperationID string `json:"operation_id"`
+	Status      string `json:"status"`
+}
+
+func restoreOperationID(id string) string {
+	return strings.ReplaceAll(id, "-", "")
+}
+
+func validRestoreOpID(id string) bool {
+	if len(id) != 32 {
+		return false
+	}
+	for _, c := range id {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+func writeRestoreOp(runtime, opID, status string) {
+	if runtime == "" || !validRestoreOpID(opID) {
+		return
+	}
+	body, err := json.Marshal(restoreOpState{OperationID: opID, Status: status})
+	if err != nil {
+		return
+	}
+	path := filepath.Join(runtime, "restore-op.json")
+	tmp := path + ".tmp"
+	if os.WriteFile(tmp, body, 0o600) == nil {
+		_ = os.Rename(tmp, path)
+	}
+}
+
+func readRestoreOp(runtime, opID string) (string, bool) {
+	if runtime == "" || !validRestoreOpID(opID) {
+		return "", false
+	}
+	raw, err := os.ReadFile(filepath.Join(runtime, "restore-op.json"))
+	if err != nil {
+		return "", false
+	}
+	var state restoreOpState
+	if json.Unmarshal(raw, &state) != nil || state.OperationID != opID {
+		return "", false
+	}
+	if state.Status != "completed" && state.Status != "failed" {
+		return "", false
+	}
+	return state.Status, true
 }

@@ -5,7 +5,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import shellStyles from "@/components/layout/panel-shell.module.css";
 import { ApiError } from "@/lib/api/client";
 import { settingsApi } from "@/lib/api/endpoints";
 import { usePanelSettings } from "@/hooks/use-panel-settings";
@@ -53,10 +55,18 @@ const RESERVED_PANEL_PATHS = new Set([
   "traffic",
   "audit",
   "settings",
+  "logs",
+  "resellers",
+  "api-docs",
+  "api-keys",
   "_next",
   "favicon",
   "static",
 ]);
+
+function normalizePathInput(value: string): string {
+  return value.trim().replace(/^\/+|\/+$/g, "").toLowerCase();
+}
 
 function buildGeneralSettingsSchema(v: {
   serverAddress: string;
@@ -98,11 +108,16 @@ function buildGeneralSettingsSchema(v: {
       }),
     pathPrefix: z
       .string()
-      .max(32)
-      .refine((value) => !value || /^[a-z][a-z0-9_-]{2,31}$/.test(value), {
+      .refine((value) => {
+        const normalized = normalizePathInput(value);
+        return !normalized || /^[a-z][a-z0-9_-]{2,31}$/.test(normalized);
+      }, {
         message: v.pathPattern,
       })
-      .refine((value) => !value || !RESERVED_PANEL_PATHS.has(value.trim().toLowerCase()), {
+      .refine((value) => {
+        const normalized = normalizePathInput(value);
+        return !normalized || !RESERVED_PANEL_PATHS.has(normalized);
+      }, {
         message: v.pathReserved,
       }),
   });
@@ -309,10 +324,10 @@ export function SettingsGeneralPanel({
   const hasUnsavedChanges =
     !trimmedFieldEqual(watched.serverAddress, baseline.serverAddress) ||
     portFieldChanged(watched.panelPort, baseline.panelPort) ||
-    !trimmedFieldEqual(watched.pathPrefix, baseline.pathPrefix);
+    normalizePathInput(watched.pathPrefix || "") !== normalizePathInput(baseline.pathPrefix || "");
 
   const loginPreview = useMemo(() => {
-    const path = (watched.pathPrefix || "").trim().replace(/^\/+|\/+$/g, "");
+    const path = normalizePathInput(watched.pathPrefix || "");
     const port = Number(watched.panelPort) || savedPanelPort(panelSettings.data?.ui_port);
     const origin = buildPanelOrigin(port);
     return path ? `${origin}/${path}/login/` : `${origin}/login/`;
@@ -369,10 +384,10 @@ export function SettingsGeneralPanel({
   async function onSave(values: GeneralSettingsValues) {
     const baseline = form.formState.defaultValues as GeneralSettingsValues;
     const serverAddress = values.serverAddress.trim();
-    const pathPrefix = values.pathPrefix.trim();
+    const pathPrefix = normalizePathInput(values.pathPrefix);
     const addressChanged = !trimmedFieldEqual(serverAddress, baseline.serverAddress);
     const portChanged = portFieldChanged(values.panelPort, baseline.panelPort);
-    const pathChanged = !trimmedFieldEqual(pathPrefix, baseline.pathPrefix);
+    const pathChanged = pathPrefix !== normalizePathInput(baseline.pathPrefix || "");
 
     if (!addressChanged && !portChanged && !pathChanged) {
       return;
@@ -407,25 +422,29 @@ export function SettingsGeneralPanel({
 
       if (pathChanged) {
         latestPath = await savePathPrefix(pathPrefix);
-        setPrefix(latestPath);
         writeCachedPanelPrefix(latestPath);
         if (!portChanged) {
           const targetPath = buildPanelPath(latestPath, "/settings");
           const targetUrl = `${window.location.origin}${targetPath}`;
           setApplying({ kind: "path", url: targetUrl });
           const ready = await waitForPanelPath(targetUrl, 3_000, 100);
-          if (ready && window.location.pathname.replace(/\/+$/, "") !== targetPath.replace(/\/+$/, "")) {
-            window.location.assign(targetUrl);
-            return;
-          }
-          setApplying(null);
-          if (!ready) {
+          if (ready) {
+            if (window.location.pathname.replace(/\/+$/, "") !== targetPath.replace(/\/+$/, "")) {
+              window.location.assign(targetUrl);
+              return;
+            }
+            setPrefix(latestPath);
+            setApplying(null);
+          } else {
+            setApplying(null);
             toast.error(t("settingsGeneral.toasts.pathSavedLoginNotReady"), {
               description: targetUrl,
               duration: 12_000,
             });
             return;
           }
+        } else {
+          setPrefix(latestPath);
         }
       }
 
@@ -476,24 +495,41 @@ export function SettingsGeneralPanel({
   return (
     <div className="space-y-4">
       {applying ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="glass-popover mx-4 w-full max-w-sm rounded-[14px] p-6 text-center">
-            <p className="font-medium">
+        <div
+          role="alertdialog"
+          aria-live="assertive"
+          aria-busy="true"
+          aria-label={
+            applying.kind === "port"
+              ? t("settingsGeneral.applyingPort")
+              : t("settingsGeneral.applyingPath")
+          }
+          className="fixed inset-0 z-[20000] flex items-center justify-center bg-black/40 px-4"
+        >
+          <div className={`glass-popover apd-neo-tokens ${shellStyles.dialog} w-full max-w-md px-6 py-8 text-center`}>
+            <p className="mb-4 text-xs font-semibold tracking-[0.14em] text-muted-foreground">APADANA</p>
+            <Loader2 className="mx-auto mb-4 h-8 w-8 animate-spin text-[var(--panel-red)]" />
+            <h2 className="text-lg font-semibold text-foreground">
               {applying.kind === "port"
                 ? t("settingsGeneral.applyingPort")
                 : t("settingsGeneral.applyingPath")}
-            </p>
-            <p className="mt-2 text-sm text-muted-foreground">
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
               {applying.kind === "port"
                 ? t("settingsGeneral.applyingPortDesc", { port: applying.port })
                 : t("settingsGeneral.applyingPathDesc")}
             </p>
-            <p className="mt-3 break-all text-xs text-muted-foreground">{applying.url}</p>
+            <p
+              dir="ltr"
+              className="mt-4 break-all rounded-[12px] bg-[var(--apd-neo-surface)] px-3 py-2 font-mono text-xs text-foreground shadow-[var(--apd-neo-field-inset)]"
+            >
+              {applying.url}
+            </p>
           </div>
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] bg-[var(--apd-neo-surface)] px-4 py-3 shadow-[var(--apd-neo-field-inset)]">
         <p className="text-sm text-muted-foreground">
           {hasUnsavedChanges
             ? t("settingsGeneral.unsavedChanges")
@@ -539,13 +575,16 @@ export function SettingsGeneralPanel({
                   {form.formState.errors.serverAddress.message}
                 </p>
               )}
-              <p className="text-xs text-muted-foreground">{t("settingsGeneral.hints.serverAddress")}</p>
-              {detectedServerAddress ? (
-                <p className="text-xs text-muted-foreground">
-                  {t("settingsGeneral.hints.serverAddressDetected")}{" "}
-                  <span className="font-mono">{detectedServerAddress}</span>
-                </p>
-              ) : null}
+              <p className="text-xs text-muted-foreground">
+                {t("settingsGeneral.hints.serverAddress")}
+                {detectedServerAddress ? (
+                  <>
+                    {" "}
+                    {t("settingsGeneral.hints.serverAddressDetected")}{" "}
+                    <span className="font-mono">{detectedServerAddress}</span>
+                  </>
+                ) : null}
+              </p>
             </div>
 
             <Separator />

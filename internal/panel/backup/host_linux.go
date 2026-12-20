@@ -52,6 +52,10 @@ func RunCommand(journal string, uid, gid int, body string) {
 	if !ok || uid == 0 || gid == 0 || journal == "" {
 		return
 	}
+	if op == "restart" {
+		_ = restartRestoredServices(job)
+		return
+	}
 	runtimeDir := filepath.Join(filepath.Dir(journal), "api")
 	token := "invalid"
 	_ = withGroup(gid, func() error {
@@ -382,6 +386,8 @@ func givePanel(src, dst string, uid, gid int) error {
 	return cmd.Run()
 }
 
+var publishPanelFile = givePanel
+
 func publishSSL(src, dst string, uid, gid int) error {
 	if err := os.MkdirAll(dst, 0o1730); err != nil {
 		return err
@@ -390,7 +396,7 @@ func publishSSL(src, dst string, uid, gid int) error {
 		return err
 	}
 	err := filepath.Walk(src, func(name string, info os.FileInfo, err error) error {
-		if err != nil || info.Mode()&os.ModeSymlink != 0 {
+		if err != nil {
 			return ErrFailed
 		}
 		rel, err := filepath.Rel(src, name)
@@ -398,6 +404,24 @@ func publishSSL(src, dst string, uid, gid int) error {
 			return err
 		}
 		dest := filepath.Join(dst, rel)
+		if info.Mode()&os.ModeSymlink != 0 {
+			target, err := os.Readlink(name)
+			if err != nil || !validSSLSymlink("var/lib/apadana/api/ssl/"+filepath.ToSlash(rel), target) {
+				return ErrArchive
+			}
+			if err := os.MkdirAll(filepath.Dir(dest), 0o1730); err != nil {
+				return ErrFailed
+			}
+			_ = os.Remove(dest)
+			if err := os.Symlink(target, dest); err != nil {
+				return ErrFailed
+			}
+			if err := lchownPath(dest, uid, gid); err != nil {
+				_ = os.Remove(dest)
+				return ErrFailed
+			}
+			return nil
+		}
 		if info.IsDir() {
 			if err := os.MkdirAll(dest, 0o1730); err != nil {
 				return ErrFailed
@@ -410,7 +434,7 @@ func publishSSL(src, dst string, uid, gid int) error {
 		if err := os.MkdirAll(filepath.Dir(dest), 0o1730); err != nil {
 			return ErrFailed
 		}
-		return givePanel(name, dest, uid, gid)
+		return publishPanelFile(name, dest, uid, gid)
 	})
 	if err != nil {
 		return err
@@ -498,6 +522,10 @@ func addSSL(tw *tar.Writer, uid, gid int) (bool, error) {
 	if len(out) > 64<<20 {
 		return false, ErrFailed
 	}
+	return addSSLTar(tw, out)
+}
+
+func addSSLTar(tw *tar.Writer, out []byte) (bool, error) {
 	tr := tar.NewReader(bytes.NewReader(out))
 	found := false
 	for {
@@ -511,7 +539,7 @@ func addSSL(tw *tar.Writer, uid, gid int) (bool, error) {
 		switch hdr.Typeflag {
 		case tar.TypeXHeader, tar.TypeXGlobalHeader, tar.TypeGNULongName, tar.TypeGNULongLink:
 			continue
-		case tar.TypeSymlink, tar.TypeLink:
+		case tar.TypeLink:
 			return false, ErrFailed
 		}
 		name := strings.TrimPrefix(hdr.Name, "./")
@@ -526,6 +554,16 @@ func addSSL(tw *tar.Writer, uid, gid int) (bool, error) {
 		if !AllowedIdentity(full) {
 			return false, ErrFailed
 		}
+		if hdr.Typeflag == tar.TypeSymlink {
+			if !validSSLSymlink(full, hdr.Linkname) {
+				return false, ErrFailed
+			}
+			if err := tw.WriteHeader(&tar.Header{Name: full, Typeflag: tar.TypeSymlink, Linkname: hdr.Linkname, Mode: 0o777, ModTime: time.Unix(0, 0), Format: tar.FormatPAX}); err != nil {
+				return false, ErrFailed
+			}
+			found = true
+			continue
+		}
 		if hdr.Typeflag == tar.TypeDir {
 			if err := tw.WriteHeader(&tar.Header{Name: full + "/", Typeflag: tar.TypeDir, Mode: int64(restoreMode(full, os.FileMode(hdr.Mode), true)), ModTime: time.Unix(0, 0), Format: tar.FormatPAX}); err != nil {
 				return false, ErrFailed
@@ -534,6 +572,9 @@ func addSSL(tw *tar.Writer, uid, gid int) (bool, error) {
 		}
 		if hdr.Typeflag != 0 && hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeRegA {
 			return false, ErrFailed
+		}
+		if isTransientIdentity(full) {
+			continue
 		}
 		if hdr.Size < 0 || hdr.Size > 64<<20 {
 			return false, ErrFailed
@@ -583,7 +624,7 @@ func addIdentity(tw *tar.Writer, root string) (bool, error) {
 			hdr := &tar.Header{Name: rel + "/", Typeflag: tar.TypeDir, Mode: int64(restoreMode(rel, info.Mode(), true)), ModTime: time.Unix(0, 0), Format: tar.FormatPAX}
 			return tw.WriteHeader(hdr)
 		}
-		if !info.Mode().IsRegular() {
+		if !info.Mode().IsRegular() || isTransientIdentity(rel) {
 			return nil
 		}
 		if info.Size() < 0 || info.Size() > 64<<20 {
@@ -628,8 +669,15 @@ func installIdentity(archive string, uid, gid int, sslStage string) error {
 		return ErrFailed
 	}
 	defer func() { _, _ = unix.SetfsgidRetGid(prev) }()
-	return readIdentity(archive, func(rel string, hdr *tar.Header, body []byte) error {
-		if outputTree(rel) {
+	hasOpenVPNMain, hasOpenVPNTCP := false, false
+	err = readIdentity(archive, func(rel string, hdr *tar.Header, body []byte) error {
+		if rel == "var/lib/apadana/openvpn/server.conf" {
+			hasOpenVPNMain = true
+		}
+		if rel == "var/lib/apadana/openvpn/server-tcp.conf" {
+			hasOpenVPNTCP = true
+		}
+		if outputTree(rel) || (hdr.Typeflag != tar.TypeDir && isTransientIdentity(rel)) {
 			return nil
 		}
 		mode := restoreMode(rel, os.FileMode(hdr.Mode), hdr.Typeflag == tar.TypeDir)
@@ -651,10 +699,12 @@ func installIdentity(archive string, uid, gid int, sslStage string) error {
 		}
 		if destInfo, err := os.Lstat(dest); err == nil && destInfo.Mode()&os.ModeSymlink != 0 {
 			return ErrArchive
-		} else if err == nil && destInfo.Mode().IsRegular() && destInfo.Mode().Perm() == mode.Perm() {
-			cur, rerr := os.ReadFile(dest)
-			if rerr == nil && bytes.Equal(cur, body) {
-				return assignRestoreOwner(dest, rel, uid, gid)
+		} else if err == nil && destInfo.Mode().IsRegular() {
+			if cur, rerr := os.ReadFile(dest); rerr == nil {
+				body = adaptHostConfig(rel, body, cur)
+				if destInfo.Mode().Perm() == mode.Perm() && bytes.Equal(cur, body) {
+					return assignRestoreOwner(dest, rel, uid, gid)
+				}
 			}
 		}
 		if err := os.MkdirAll(filepath.Dir(dest), 0o750); err != nil {
@@ -681,6 +731,22 @@ func installIdentity(archive string, uid, gid int, sslStage string) error {
 		}
 		return assignRestoreOwner(dest, rel, uid, gid)
 	})
+	if err != nil {
+		return err
+	}
+	for _, stale := range staleOpenVPNTCPFiles(hasOpenVPNMain, hasOpenVPNTCP) {
+		_ = os.Remove(stale)
+	}
+	if SyncRestoredOwnership != nil {
+		if err := SyncRestoredOwnership(uid, gid, []string{
+			"/etc/apadana/local-node.json",
+			"/etc/apadana/network.json",
+			"/etc/apadana/panel-api.json",
+		}); err != nil {
+			log.Printf("backup restore ownership sync: %v", err)
+		}
+	}
+	return nil
 }
 
 func assignRestoreOwner(dest, rel string, uid, gid int) error {
@@ -715,7 +781,7 @@ func preflightIdentity(archive string) error {
 		return ErrArchive
 	}
 	return readIdentity(archive, func(rel string, hdr *tar.Header, body []byte) error {
-		if outputTree(rel) || strings.HasPrefix(rel, "var/lib/apadana/api/ssl") {
+		if outputTree(rel) || strings.HasPrefix(rel, "var/lib/apadana/api/ssl") || (hdr.Typeflag != tar.TypeDir && isTransientIdentity(rel)) {
 			return nil
 		}
 		dest := "/" + rel
@@ -800,12 +866,24 @@ func readIdentity(archive string, visit func(rel string, hdr *tar.Header, body [
 		switch hdr.Typeflag {
 		case tar.TypeXHeader, tar.TypeXGlobalHeader, tar.TypeGNULongName, tar.TypeGNULongLink:
 			continue
-		case tar.TypeSymlink, tar.TypeLink:
+		case tar.TypeLink:
 			return ErrArchive
 		}
 		name := strings.TrimSuffix(hdr.Name, "/")
 		rel, ok := safeRel(name)
 		if !ok || !AllowedIdentity(rel) {
+			if hdr.Typeflag == tar.TypeSymlink {
+				return ErrArchive
+			}
+			continue
+		}
+		if hdr.Typeflag == tar.TypeSymlink {
+			if !validSSLSymlink(rel, hdr.Linkname) {
+				return ErrArchive
+			}
+			if err := visit(rel, hdr, nil); err != nil {
+				return err
+			}
 			continue
 		}
 		var body []byte
@@ -840,6 +918,19 @@ func stageMember(stage, rel string, hdr *tar.Header, body []byte) error {
 	if suffix != "" {
 		dest = filepath.Join(stage, filepath.FromSlash(suffix))
 	}
+	if hdr.Typeflag == tar.TypeSymlink {
+		if !validSSLSymlink(rel, hdr.Linkname) {
+			return ErrArchive
+		}
+		if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
+			return ErrFailed
+		}
+		_ = os.Remove(dest)
+		if err := os.Symlink(hdr.Linkname, dest); err != nil {
+			return ErrFailed
+		}
+		return nil
+	}
 	if hdr.Typeflag == tar.TypeDir {
 		if err := os.MkdirAll(dest, 0o700); err != nil {
 			return ErrFailed
@@ -873,6 +964,7 @@ var sslTreeOwner = func() (int, int, bool) {
 }
 
 var chownPath = os.Chown
+var lchownPath = os.Lchown
 
 func ApplySSL(stage string) error {
 	info, err := os.Lstat(stage)
@@ -884,7 +976,7 @@ func ApplySSL(stage string) error {
 		return ErrFailed
 	}
 	if err := filepath.Walk(stage, func(name string, info os.FileInfo, err error) error {
-		if err != nil || info.Mode()&os.ModeSymlink != 0 {
+		if err != nil {
 			return ErrFailed
 		}
 		rel, err := filepath.Rel(stage, name)
@@ -895,7 +987,27 @@ func ApplySSL(stage string) error {
 		if !inside(root, dest) {
 			return ErrArchive
 		}
-		mode := ModeFor("var/lib/apadana/api/ssl/"+filepath.ToSlash(rel), info.IsDir())
+		fullRel := "var/lib/apadana/api/ssl/" + filepath.ToSlash(rel)
+		if info.Mode()&os.ModeSymlink != 0 {
+			target, err := os.Readlink(name)
+			if err != nil || !validSSLSymlink(fullRel, target) {
+				return ErrArchive
+			}
+			if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
+				return ErrFailed
+			}
+			tmp := dest + ".incoming"
+			_ = os.Remove(tmp)
+			if err := os.Symlink(target, tmp); err != nil {
+				return ErrFailed
+			}
+			if err := os.Rename(tmp, dest); err != nil {
+				_ = os.Remove(tmp)
+				return ErrFailed
+			}
+			return nil
+		}
+		mode := ModeFor(fullRel, info.IsDir())
 		if info.IsDir() {
 			if err := os.MkdirAll(dest, mode); err != nil {
 				return ErrFailed
@@ -945,6 +1057,12 @@ func handOffSSL(dir string) error {
 	err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return ErrFailed
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			if err = lchownPath(path, uid, gid); err != nil {
+				return ErrFailed
+			}
+			return nil
 		}
 		if err = chownPath(path, uid, gid); err != nil {
 			return ErrFailed
@@ -1112,3 +1230,75 @@ func writeToken(runtimeDir, id, token string, uid, gid int) error {
 	defer os.Remove(tmp)
 	return givePanel(tmp, filepath.Join(OutputDir(runtimeDir), id+".status"), uid, gid)
 }
+
+var restartServiceUnit = func(unit string) error {
+	if exec.Command("/usr/bin/systemctl", "cat", unit).Run() != nil {
+		return nil
+	}
+	return exec.Command("/usr/bin/systemctl", "restart", unit).Run()
+}
+
+var stopServiceUnit = func(unit string) error {
+	if exec.Command("/usr/bin/systemctl", "cat", unit).Run() != nil {
+		return nil
+	}
+	return exec.Command("/usr/bin/systemctl", "stop", unit).Run()
+}
+
+var resetLocalNodeState = func() {
+	const dir = "/var/lib/apadana/local-node"
+	for _, name := range []string{
+		"journal.sqlite",
+		"journal.sqlite-shm",
+		"journal.sqlite-wal",
+		"wireguard-restore.json",
+		"wg-counter-continuity.json",
+		"applied-stops",
+	} {
+		_ = os.Remove(filepath.Join(dir, name))
+	}
+	if out, err := exec.Command("/usr/bin/wg", "show", "apdwg0", "peers").Output(); err == nil {
+		for _, peer := range strings.Fields(string(out)) {
+			_ = exec.Command("/usr/bin/wg", "set", "apdwg0", "peer", peer, "remove").Run()
+		}
+	}
+}
+
+var restartDelay = 1500 * time.Millisecond
+
+var resetFailedUnit = func(unit string) error {
+	return exec.Command("/usr/bin/systemctl", "reset-failed", unit).Run()
+}
+
+func RestartRuntimeServices() {
+	for _, unit := range []string{"apadana-local-node.socket", "apadana-local-node.service", "apadana-network.service"} {
+		_ = stopServiceUnit(unit)
+	}
+	resetLocalNodeState()
+	if ResetRestoredNetworkArtifacts != nil {
+		ResetRestoredNetworkArtifacts()
+	}
+	for _, unit := range []string{"apadana-network.service", "apadana-local-node.socket", "apadana-local-node.service"} {
+		_ = resetFailedUnit(unit)
+	}
+	for _, unit := range []string{"apadana-network.service", "apadana-local-node.socket", "apadana-local-node.service", "apadana-charon.service"} {
+		if err := restartServiceUnit(unit); err != nil {
+			log.Printf("backup restart %s: %v", unit, err)
+		}
+	}
+}
+
+func restartRestoredServices(job string) string {
+	if restartDelay > 0 {
+		time.Sleep(restartDelay)
+	}
+	RestartRuntimeServices()
+	if err := restartServiceUnit("apadana-panel.service"); err != nil {
+		return jobFailed("restart", job, "restart panel", err, "failed")
+	}
+	log.Printf("backup restart %s: ok", job)
+	return "ok"
+}
+
+var SyncRestoredOwnership func(uid, gid int, paths []string) error
+var ResetRestoredNetworkArtifacts func()

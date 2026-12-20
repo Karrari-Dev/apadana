@@ -83,3 +83,11 @@ describe("PLAN_P4_KC03_regression actual login readiness", () => {
     expect(fetchMock.mock.calls.some(([, options]) => options.mode === "no-cors")).toBe(true);
   });
 });
+
+describe("cleared panel path readiness", () => {
+  it("accepts valid root settings HTML without __APADANA_PUBLIC_PREFIX__ when path prefix is cleared", async () => {
+    const rootSettings = `${origin}/settings/`;
+    fetchMock.mockImplementation(async () => page("<!doctype html><html><body>settings</body></html>"));
+    expect(await finish(waitForPanelPath(rootSettings, 350, 50))).toBe(true);
+  });
+});

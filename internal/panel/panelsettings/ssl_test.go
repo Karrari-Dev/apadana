@@ -163,3 +163,131 @@ func TestAutoSSLExplainsScopedProgressAndNeverShowsHelperDetails(t *testing.T) {
 		}
 	}
 }
+
+func TestAccessAndPlainAuthorityAcrossAllScenarios(t *testing.T) {
+	store := NewMemory(8443)
+	store.SetSSLRoot(t.TempDir())
+	store.SetSubscriptionBinder(func(int) error { return nil })
+	if _, err := store.SetServerAddress("ir-srv.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	subAddr := "ir-sub.example.com"
+	if _, err := store.SetSubscription(nil, nil, &subAddr); err != nil {
+		t.Fatal(err)
+	}
+
+	if store.Access("203.0.113.10:8443") != "" || store.Access("ir-sub.example.com:2099") != "" {
+		t.Fatal("plain HTTP mode unexpectedly locked")
+	}
+	if !store.PlainAuthority("ir-sub.example.com:2099") || !store.PlainAuthority("ir-srv.example.com:2099") {
+		t.Fatal("plain HTTP subscription custom domains rejected")
+	}
+	if !store.PlainAuthority("ir-srv.example.com:8443") || !store.PlainPanelAuthority("ir-srv.example.com:8443") {
+		t.Fatal("plain HTTP panel server address rejected")
+	}
+	if store.PlainAuthority("ir-sub.example.com:8443") || store.PlainPanelAuthority("ir-sub.example.com:8443") {
+		t.Fatal("subscription-only address accepted on panel port")
+	}
+	if store.PlainAuthority("unknown.example.com:2099") || store.PlainAuthority("unknown.example.com:8443") {
+		t.Fatal("unknown domain accepted")
+	}
+
+	certs := map[string][2]string{}
+	panelCert, panelKey := testCertificate(t, "panel.example.com")
+	subCert, subKey := testCertificate(t, "sub.example.com")
+	certs["panel.example.com"] = [2]string{panelCert, panelKey}
+	certs["sub.example.com"] = [2]string{subCert, subKey}
+	store.SetCertificateImporter(func(line string) error {
+		req, err := sslhost.ParseImport(line)
+		if err != nil {
+			return err
+		}
+		pair := certs[req.Hostname]
+		dir := filepath.Join(sslhost.Dir(store.sslRoot, req.Surface, req.ResellerID, req.Hostname), "manual")
+		return sslhost.Write(dir, pair[0], pair[1])
+	})
+
+	if _, err := store.IssueSSL(SSLIssue{Hostname: "panel.example.com", Surface: "panel", Mode: "manual", CertificatePath: "/root/p.crt", PrivateKeyPath: "/root/p.key"}); err != nil {
+		t.Fatal(err)
+	}
+	if store.Access("panel.example.com:8443") != "panel-tls" || store.Access("203.0.113.10:8443") != "deny" || store.Access("ir-sub.example.com:8443") != "deny" || store.Access("ir-srv.example.com:8443") != "deny" {
+		t.Fatal("scenario 1 panel SSL lock failed")
+	}
+	if store.Access("ir-sub.example.com:2099") != "" || store.Access("ir-srv.example.com:2099") != "" || store.Access("203.0.113.10:2099") != "" {
+		t.Fatal("scenario 1 separate subscription port locked by panel SSL")
+	}
+	if !store.PlainAuthority("ir-sub.example.com:2099") || !store.PlainAuthority("ir-srv.example.com:2099") {
+		t.Fatal("scenario 1 custom subscription domain rejected")
+	}
+	if store.PlainAuthority("ir-srv.example.com:8443") || store.PlainPanelAuthority("ir-srv.example.com:8443") {
+		t.Fatal("scenario 1 plain panel authority allowed while panel SSL active")
+	}
+
+	if _, err := store.IssueSSL(SSLIssue{Hostname: "sub.example.com", Surface: "subscription", Mode: "manual", CertificatePath: "/root/s.crt", PrivateKeyPath: "/root/s.key"}); err != nil {
+		t.Fatal(err)
+	}
+	if store.Access("sub.example.com:2099") != "subscription-tls" || store.Access("ir-sub.example.com:2099") != "deny" || store.Access("ir-srv.example.com:2099") != "deny" || store.Access("203.0.113.10:2099") != "deny" {
+		t.Fatal("scenario 2 subscription SSL lock failed")
+	}
+	if store.PlainAuthority("ir-sub.example.com:2099") || store.PlainAuthority("ir-srv.example.com:2099") {
+		t.Fatal("scenario 2 plain subscription authority allowed while subscription SSL active")
+	}
+
+	if _, err := store.DisableSSL(2); err != nil {
+		t.Fatal(err)
+	}
+	store.mu.Lock()
+	store.values.SubPort = store.values.UIPort
+	store.mu.Unlock()
+	if store.Access("panel.example.com:8443") != "panel-tls" || store.Access("ir-sub.example.com:8443") != "deny" || store.Access("203.0.113.10:8443") != "deny" {
+		t.Fatal("scenario 3 shared port SSL lock failed")
+	}
+	if store.PlainAuthority("ir-sub.example.com:8443") || store.PlainAuthority("ir-srv.example.com:8443") {
+		t.Fatal("scenario 3 plain authority allowed on shared TLS port")
+	}
+}
+
+func TestSSLPublicURLIncludesPanelPathPrefix(t *testing.T) {
+	store := NewMemory(3636)
+	store.SetSSLRoot(t.TempDir())
+	certPEM, keyPEM := testCertificate(t, "panel.example.com")
+	store.SetCertificateImporter(func(line string) error {
+		req, err := sslhost.ParseImport(line)
+		if err != nil {
+			return err
+		}
+		dir := filepath.Join(sslhost.Dir(store.sslRoot, req.Surface, req.ResellerID, req.Hostname), "manual")
+		return sslhost.Write(dir, certPEM, keyPEM)
+	})
+	if _, err := store.SetPath("admin"); err != nil {
+		t.Fatalf("set path: %v", err)
+	}
+	saved, err := store.IssueSSL(SSLIssue{
+		Hostname: "panel.example.com", Surface: "panel", Mode: "manual",
+		CertificatePath: "/root/cert.crt", PrivateKeyPath: "/root/private.key",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := saved["bindings"].([]any)[0].(map[string]any)
+	if row["public_url"] != "https://panel.example.com:3636/admin" {
+		t.Fatalf("got public_url=%v, want https://panel.example.com:3636/admin", row["public_url"])
+	}
+	store.values.UIPort = 443
+	at443 := store.SSL()["bindings"].([]any)[0].(map[string]any)
+	if at443["public_url"] != "https://panel.example.com/admin" {
+		t.Fatalf("got public_url=%v, want https://panel.example.com/admin", at443["public_url"])
+	}
+	if _, err := store.SetPath(""); err != nil {
+		t.Fatalf("clear path: %v", err)
+	}
+	cleared := store.SSL()["bindings"].([]any)[0].(map[string]any)
+	if cleared["public_url"] != "https://panel.example.com" {
+		t.Fatalf("got public_url=%v, want https://panel.example.com", cleared["public_url"])
+	}
+	store.values.UIPort = 3636
+	customNoPath := store.SSL()["bindings"].([]any)[0].(map[string]any)
+	if customNoPath["public_url"] != "https://panel.example.com:3636" {
+		t.Fatalf("got public_url=%v, want https://panel.example.com:3636", customNoPath["public_url"])
+	}
+}

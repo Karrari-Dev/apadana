@@ -1,3 +1,5 @@
+import { prefixFromPathname } from "@/lib/panel-path";
+
 export function currentBrowserPort(): number {
   if (typeof window === "undefined") return 3000;
   if (window.location.port) return Number(window.location.port);
@@ -171,6 +173,11 @@ export async function waitForPanelPath(
   intervalMs = 150,
 ): Promise<boolean> {
   const crossOrigin = isCrossOriginPanelUrl(absoluteUrl);
+  let expectPrefix = false;
+  try {
+    expectPrefix = prefixFromPathname(new URL(absoluteUrl).pathname) !== "";
+  } catch {
+  }
   const deadline = Date.now() + timeoutMs;
   await new Promise((resolve) => setTimeout(resolve, 50));
 
@@ -203,7 +210,7 @@ export async function waitForPanelPath(
             csp.includes("script-src") &&
             !csp.includes("'unsafe-inline'") &&
             csp.includes("nonce-");
-          if (hasHtml && !isJsonError && hasBootstrap && !cspBlocksInline) {
+          if (hasHtml && !isJsonError && (!expectPrefix || hasBootstrap) && !cspBlocksInline) {
             return true;
           }
         }

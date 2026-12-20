@@ -26,12 +26,12 @@ export function normalizeSubscriptionPrefix(raw: string | null | undefined): str
 }
 
 export function readCachedSubscriptionPrefix(): string {
-  if (typeof window === "undefined") return DEFAULT_PREFIX;
+  if (typeof window === "undefined" || typeof localStorage === "undefined") return DEFAULT_PREFIX;
   return normalizeSubscriptionPrefix(localStorage.getItem(STORAGE_KEY));
 }
 
 export function writeCachedSubscriptionPrefix(prefix: string): void {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || typeof localStorage === "undefined") return;
   localStorage.setItem(STORAGE_KEY, normalizeSubscriptionPrefix(prefix));
 }
 

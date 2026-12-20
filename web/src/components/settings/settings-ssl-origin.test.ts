@@ -35,7 +35,7 @@ function binding(override: Partial<SslBindingRead> = {}): SslBindingRead {
 async function mount(current: string) {
   const location = new URL(current);
   assign = vi.fn();
-  vi.stubGlobal("window", { location: { href: location.href, hostname: location.hostname, origin: location.origin, assign }, setTimeout: globalThis.setTimeout });
+  vi.stubGlobal("window", { location: { href: location.href, protocol: location.protocol, hostname: location.hostname, pathname: location.pathname, origin: location.origin, assign }, setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout });
   await act(async () => { view = create(createElement(SettingsSslPanel)); });
 }
 function applyButton() {
@@ -192,4 +192,50 @@ it("polls until an automatic certificate really becomes active before navigating
   expect(assign).not.toHaveBeenCalled();
   await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
   expect(assign).toHaveBeenCalledExactlyOnceWith("https://panel.example.com:3000/ops");
+});
+
+describe("HTTP to HTTPS auto-SSL transition", () => {
+  it("probes HTTPS with custom port and path prefix and redirects when HTTP polling breaks on TLS activation", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ type: "opaque", status: 0, ok: false });
+    vi.stubGlobal("fetch", fetchMock);
+    await mount("http://198.51.100.10:3636/admin/settings/");
+    const target = { surface: "panel", reseller_id: 0, listen_port: 3636 };
+    const pending = { ...binding({ status: "pending", locked: false, public_url: "" }), issue_stage: "activate" };
+    api.issueSsl.mockResolvedValue({ ...empty, targets: [target], bindings: [pending], surfaces: [pending] });
+    const input = view!.root.findAll((item) => item.type === "input" && item.props.id === "sslHostname")[0];
+    await act(async () => { input.props.onChange({ target: { value: pending.hostname } }); });
+    await act(async () => { applyButton().props.onClick(); });
+
+    api.ssl.mockRejectedValue(new ApiError("network error", 0));
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://panel.example.com:3636/api/v1/settings/panel/public",
+      expect.objectContaining({ cache: "no-store", mode: "no-cors" }),
+    );
+    expect(toast.success).toHaveBeenCalledTimes(1);
+    expect(toast.info).toHaveBeenCalledWith("settingsSsl.toasts.redirecting");
+    expect(JSON.stringify(view!.toJSON())).not.toContain("settingsSsl.progress.connectionLost");
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    expect(assign).toHaveBeenCalledExactlyOnceWith("https://panel.example.com:3636/admin/login/");
+  });
+
+  it("shows connectionLost with prefixed HTTPS verification link when HTTPS probe also fails", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError("tls not ready"));
+    vi.stubGlobal("fetch", fetchMock);
+    await mount("http://198.51.100.10:3636/admin/settings/");
+    const target = { surface: "panel", reseller_id: 0, listen_port: 3636 };
+    const pending = { ...binding({ status: "pending", locked: false, public_url: "" }), issue_stage: "acme" };
+    api.issueSsl.mockResolvedValue({ ...empty, targets: [target], bindings: [pending], surfaces: [pending] });
+    const input = view!.root.findAll((item) => item.type === "input" && item.props.id === "sslHostname")[0];
+    await act(async () => { input.props.onChange({ target: { value: pending.hostname } }); });
+    await act(async () => { applyButton().props.onClick(); });
+
+    api.ssl.mockRejectedValue(new ApiError("network error", 0));
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    const rendered = JSON.stringify(view!.toJSON());
+    expect(rendered).toContain("settingsSsl.progress.connectionLost");
+    expect(rendered).toContain("https://panel.example.com:3636/admin/login/");
+    expect(assign).not.toHaveBeenCalled();
+  });
 });

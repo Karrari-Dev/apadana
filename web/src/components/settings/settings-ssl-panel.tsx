@@ -26,7 +26,7 @@ import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { MessageKey } from "@/lib/i18n";
-import { panelPath, prefixFromPathname } from "@/lib/panel-path";
+import { panelPath, prefixFromPathname, readImmediatePanelPrefix } from "@/lib/panel-path";
 import { formatDate } from "@/lib/utils";
 import type { PanelSslSettingsRead, SslBindingRead, SslMode, SslStatus } from "@/types/api";
 
@@ -56,8 +56,30 @@ function issueCheckURL(row: SslBindingRead, settings: PanelSslSettingsRead | nul
   if (typeof window === "undefined" || row.reseller_id || row.surface !== "panel") return "";
   const port = settings?.targets?.find((target) => target.surface === "panel" && !target.reseller_id)?.listen_port;
   if (!port || !/^[a-z0-9][a-z0-9.-]+$/.test(row.hostname)) return "";
-  const prefix = prefixFromPathname(new URL(window.location.href).pathname);
-  return new URL(panelPath("/login/", prefix), "https://" + row.hostname + ":" + port).href;
+  const prefix = readImmediatePanelPrefix() || prefixFromPathname(new URL(window.location.href).pathname);
+  const origin = port === 443 ? "https://" + row.hostname : "https://" + row.hostname + ":" + port;
+  return new URL(panelPath("/login/", prefix), origin).href;
+}
+
+async function probePanelHttpsReady(httpsUrl: string): Promise<boolean> {
+  if (!httpsUrl || typeof fetch === "undefined") return false;
+  try {
+    const probeUrl = new URL("/api/v1/settings/panel/public", httpsUrl).href;
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timeoutId = controller ? window.setTimeout(() => controller.abort(), 2500) : null;
+    try {
+      await fetch(probeUrl, {
+        cache: "no-store",
+        mode: "no-cors",
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      return true;
+    } finally {
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+    }
+  } catch {
+    return false;
+  }
 }
 
 type Draft = {
@@ -125,6 +147,8 @@ export function SettingsSslPanel() {
   const [draft, setDraft] = useState<Draft>(emptyDraft());
   const [pollUnavailable, setPollUnavailable] = useState(false);
   const ownIssues = useRef(new Set<string>());
+  const dataRef = useRef<PanelSslSettingsRead | null>(null);
+  dataRef.current = data;
   const [pendingRemove, setPendingRemove] = useState<SslBindingRead | null>(null);
 
   function applyRead(next: PanelSslSettingsRead) {
@@ -212,6 +236,26 @@ export function SettingsSslPanel() {
           }
         }
       } catch {
+        if (stopped) return;
+        const current = dataRef.current;
+        if (typeof window !== "undefined" && window.location.protocol === "http:") {
+          const pendingPanel = (current?.bindings ?? current?.surfaces ?? []).find(
+            (row) => row.surface === "panel" && !row.reseller_id && row.mode === "auto" && row.status === "pending",
+          );
+          if (pendingPanel) {
+            const httpsUrl = issueCheckURL(pendingPanel, current);
+            if (httpsUrl && (await probePanelHttpsReady(httpsUrl))) {
+              if (stopped) return;
+              stopped = true;
+              ownIssues.current.delete(pendingPanel.hostname);
+              setPollUnavailable(false);
+              toast.success(t("settingsSsl.toasts.appliedAt", { url: httpsUrl }));
+              toast.info(t("settingsSsl.toasts.redirecting"));
+              window.setTimeout(() => window.location.assign(httpsUrl), 2500);
+              return;
+            }
+          }
+        }
         if (!stopped && ++failures > 1) setPollUnavailable(true);
       }
       if (!stopped) timer = setTimeout(() => void poll(), failures > 1 ? 5000 : 2000);

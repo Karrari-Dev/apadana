@@ -372,10 +372,15 @@ func uniqueCookie(r *http.Request, name string) (string, bool, error) {
 	return value, found, nil
 }
 func authCookieNames(host string) (sessionName, csrfName string) {
-	if managedTLSAccess != nil && managedTLSAccess(host) == "reseller-tls" {
-		return "apadana_reseller_session", "apadana_reseller_csrf"
+	if managedTLSAccess != nil {
+		switch managedTLSAccess(host) {
+		case "reseller-tls", "reseller-http":
+			return "apadana_reseller_session", "apadana_reseller_csrf"
+		case "panel-tls":
+			return "apadana_session", "apadana_csrf"
+		}
 	}
-	if extraLoginOrigin != nil && extraLoginOrigin("http://"+host) {
+	if extraLoginOrigin != nil && extraLoginOrigin("http://"+host) && (loginAdmit == nil || !loginAdmit(host, "admin", 0)) {
 		return "apadana_reseller_session", "apadana_reseller_csrf"
 	}
 	return "apadana_session", "apadana_csrf"

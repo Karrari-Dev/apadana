@@ -423,7 +423,16 @@ func (s *Store) sslView(row sslBinding, panelPort, subPort int) map[string]any {
 	locked := row.Status == "active" && s.healthyMaterial(row)
 	public := ""
 	if locked && port > 0 {
-		public = "https://" + row.Hostname + ":" + strconv.Itoa(port)
+		if port == 443 {
+			public = "https://" + row.Hostname
+		} else {
+			public = "https://" + row.Hostname + ":" + strconv.Itoa(port)
+		}
+		if row.Surface == "panel" && row.ResellerID == 0 {
+			if prefix := s.Prefix(); prefix != "" {
+				public += prefix
+			}
+		}
 	}
 	var stage sslhost.Stage
 	var issueError string
