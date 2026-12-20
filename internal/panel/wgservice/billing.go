@@ -77,6 +77,9 @@ func (s *Service) ResetUsage(ctx context.Context, hash [32]byte, period string, 
 		if _, err := tx.Exec(ctx, `DELETE FROM accounting_traffic_days WHERE user_id=$1`, account.ResourceID); err != nil {
 			return err
 		}
+		if err := s.resetUserTieredSpeedTx(ctx, tx, account); err != nil {
+			return err
+		}
 		if !reactivate {
 			return nil
 		}

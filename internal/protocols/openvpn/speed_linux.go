@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"apadana.local/apadana/internal/domain/command"
+	"apadana.local/apadana/internal/domain/vpnpool"
 )
 
 func Shape(device, address string, kbps *int64) error {
@@ -50,6 +51,9 @@ func ingressName(device string) (string, bool) {
 	}
 	if device == "apovpn0" {
 		return "ovpifb0", true
+	}
+	if device == "apovpn1" {
+		return "ovpifb1", true
 	}
 	if strings.HasPrefix(device, "ovtn") && len(device) <= 14 {
 		return "i" + device, true
@@ -96,7 +100,7 @@ func ensureIngressPath(tun, ifb string) error {
 }
 
 func ensureIFB(name string) error {
-	if strings.HasPrefix(name, "apd") || name == "apdwg0" || name == "apovpn0" {
+	if strings.HasPrefix(name, "apd") || name == "apdwg0" || name == "apovpn0" || name == "apovpn1" {
 		return ErrInvalid
 	}
 	out, err := linkCombined("link", "show", "dev", name)
@@ -135,11 +139,23 @@ var linkCombined = func(args ...string) ([]byte, error) {
 }
 
 func (r *Running) ApplySpeeds(limits []SpeedLimit) error {
-	return r.applySpeeds(limits, false)
+	err := r.applySpeeds(limits, false)
+	if sec := r.secondaryRunning(); sec != nil {
+		if secErr := sec.applySpeeds(limits, false); err == nil {
+			err = secErr
+		}
+	}
+	return err
 }
 
 func (r *Running) MergeSpeeds(limits []SpeedLimit) error {
-	return r.applySpeeds(limits, true)
+	err := r.applySpeeds(limits, true)
+	if sec := r.secondaryRunning(); sec != nil {
+		if secErr := sec.applySpeeds(limits, true); err == nil {
+			err = secErr
+		}
+	}
+	return err
 }
 
 func (r *Running) applySpeeds(limits []SpeedLimit, merge bool) error {
@@ -390,7 +406,15 @@ func (r *Running) ShapeFresh() error {
 		if have, ok := r.shaped[address]; ok && have.name == name && have.kbps == want {
 			continue
 		}
-		if err = Shape(r.device, address, rate); err != nil {
+		targetDevice := r.device
+		if vpnpool.Contains(vpnpool.PanelOpenVPNTCP, address) {
+			sec := r.secondaryRunning()
+			if sec == nil {
+				continue
+			}
+			targetDevice = sec.device
+		}
+		if err = Shape(targetDevice, address, rate); err != nil {
 			delete(r.shaped, address)
 			if first == nil {
 				first = err

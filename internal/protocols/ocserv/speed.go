@@ -92,7 +92,7 @@ func speedTarget(device, network, address string) error {
 	case "10.77.41.0":
 		prefix, pool = "ocstmp0", netip.MustParsePrefix("10.77.41.0/24")
 	}
-	if prefix == "" || !speedDevice(prefix, device) || strings.HasPrefix(device, "apd") || device == "apdwg0" || device == "apovpn0" {
+	if prefix == "" || !speedDevice(prefix, device) || strings.HasPrefix(device, "apd") || device == "apdwg0" || device == "apovpn0" || device == "apovpn1" {
 		return ErrInvalid
 	}
 	if !canonicalIPv4(address) {

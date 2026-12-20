@@ -85,7 +85,7 @@ func ensureIngressPath(tun, ifb string) error {
 }
 
 func ensureIFB(name string) error {
-	if name == "" || name == "apocs0" || name == "ocstmp0" || name == "apdwg0" || name == "apovpn0" || name == "ovpifb0" || strings.HasPrefix(name, "apd") {
+	if name == "" || name == "apocs0" || name == "ocstmp0" || name == "apdwg0" || name == "apovpn0" || name == "apovpn1" || name == "ovpifb0" || name == "ovpifb1" || strings.HasPrefix(name, "apd") {
 		return ErrInvalid
 	}
 	out, err := linkCombined("link", "show", "dev", name)

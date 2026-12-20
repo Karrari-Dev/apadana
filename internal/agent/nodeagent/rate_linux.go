@@ -3,6 +3,7 @@
 package nodeagent
 
 import (
+	"apadana.local/apadana/internal/domain/vpnpool"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -65,7 +66,11 @@ func tunnelRates(reads *toolReads, accounts []desiredAccount) ([]rateBinding, ma
 		}
 		if !failed["openvpn"] && has(account.Protocols, "openvpn") {
 			for _, ip := range ovpnIPs[account.Username] {
-				wanted = append(wanted, rateBinding{Protocol: "openvpn", Dev: "apnodeov0", IP: ip, User: account.Username, Kbps: account.SpeedKbps})
+				dev := "apnodeov0"
+				if vpnpool.Contains(vpnpool.NodeOpenVPNTCP, ip) {
+					dev = "apnodeov1"
+				}
+				wanted = append(wanted, rateBinding{Protocol: "openvpn", Dev: dev, IP: ip, User: account.Username, Kbps: account.SpeedKbps})
 			}
 		}
 		if !failed["anyconnect"] && has(account.Protocols, "anyconnect") {
@@ -190,7 +195,7 @@ var rateTool = func(ctx context.Context, stdin []byte, args ...string) ([]byte, 
 
 func sweepRates(ctx context.Context, next []rateBinding) error {
 	keepClass, keepPrio := map[string]map[string]bool{}, map[string]map[string]bool{}
-	devices := []string{"apnode0", ifbName("apnode0"), "apnodeov0", ifbName("apnodeov0")}
+	devices := []string{"apnode0", ifbName("apnode0"), "apnodeov0", ifbName("apnodeov0"), "apnodeov1", ifbName("apnodeov1")}
 	for _, item := range next {
 		for _, dev := range []string{item.Dev, ifbName(item.Dev)} {
 			if keepClass[dev] == nil {
