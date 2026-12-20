@@ -59,7 +59,7 @@ def run(script):
 text = run(b"0\n")
 if "APADANA" not in text or "Goodbye." not in text or "Setup link" not in text:
     raise SystemExit("menu header missing\n" + text)
-text = run(b"6\n\n0\n")
+text = run(b"1\n\n0\n")
 if "panel: http://203.0.113.10:8443" not in text or "admin: owner" not in text:
     raise SystemExit("info did not use the command\n" + text)
 text = run(b"7\nno\n\n0\n")

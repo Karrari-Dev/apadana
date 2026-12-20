@@ -215,7 +215,7 @@ func dependencies(ctx context.Context) (systemFacts, error) {
 		return f, e
 	}
 	major := strconv.Itoa(f.pgMajor)
-	packages := []string{"postgresql-" + major, "postgresql-client-" + major, "postgresql-common", "systemd", "wireguard-tools", "iproute2", "nftables", "passwd", "util-linux", "openvpn", "ocserv", "xl2tpd", "strongswan-starter"}
+	packages := []string{"postgresql-" + major, "postgresql-client-" + major, "postgresql-common", "systemd", "wireguard-tools", "iproute2", "nftables", "passwd", "util-linux", "openvpn", "ocserv", "xl2tpd", "strongswan-starter", "libstrongswan-standard-plugins", "libcharon-extra-plugins"}
 	args := append([]string{"-W", "-f=${Package}\t${Status}\n"}, packages...)
 	status, e := runTool(ctx, toolPackages, args, nil, 0, 0)
 	defer clear(status)

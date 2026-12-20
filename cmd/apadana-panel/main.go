@@ -105,6 +105,11 @@ func backupJob(args []string, errOut io.Writer) int {
 
 var runBackupJob = backup.RunCommand
 
+func init() {
+	backup.SyncRestoredOwnership = install.SyncRestoredOwnership
+	backup.ResetRestoredNetworkArtifacts = install.ResetRestoredNetworkArtifacts
+}
+
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 func run(args []string, out, errOut io.Writer) int {
 	if len(args) == 1 && (args[0] == "version" || args[0] == "--version") {

@@ -14,13 +14,14 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"apadana.local/apadana"
 	"apadana.local/apadana/internal/domain/command"
 	"apadana.local/apadana/internal/domain/nodeendpoint"
 	"apadana.local/apadana/internal/panel/panelsettings"
 	"apadana.local/apadana/internal/protocols/wireguard"
 )
 
-const Version = "1.0.1"
+var Version = apadana.ReleaseVersion()
 const maxInputBytes = 96 << 10
 
 var (

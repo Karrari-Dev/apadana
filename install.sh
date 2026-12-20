@@ -1,20 +1,47 @@
 #!/usr/bin/env bash
 APADANA_REPO="${APADANA_REPO:-Karrari-Dev/apadana}"
-APADANA_RELEASE_TAG=v1.0.1
+APADANA_RELEASE_TAG=v1.0.2
 set -euo pipefail
 umask 077
 
-c_b='' c_g='' c_y='' c_r='' c_0=''
-if [[ -t 1 ]]; then
-  c_b=$'\033[1;34m' c_g=$'\033[1;32m' c_y=$'\033[1;33m' c_r=$'\033[1;31m' c_0=$'\033[0m'
-fi
+c_brand='' c_crimson='' c_white='' c_text='' c_dim='' c_warn='' c_url='' c_err='' c_0=''
+inst_init_theme() {
+  c_brand='' c_crimson='' c_white='' c_text='' c_dim='' c_warn='' c_url='' c_err='' c_0=''
+  if [[ ( -t 1 || -t 2 ) && -z ${NO_COLOR:-} && ${TERM:-} != dumb ]]; then
+    c_brand=$'\033[1;38;5;167m'
+    c_crimson=$'\033[38;5;160m'
+    c_white=$'\033[1;97m'
+    c_text=$'\033[38;5;252m'
+    c_dim=$'\033[38;5;244m'
+    c_warn=$'\033[1;33m'
+    c_url=$'\033[1;96m'
+    c_err=$'\033[1;38;5;167m'
+    c_0=$'\033[0m'
+  fi
+}
+inst_init_theme
 STEP=0
 
+draw_installer_banner() {
+  inst_init_theme
+  if [[ -t 1 && ${TERM:-} != dumb ]]; then
+    printf '\033[H\033[2J'
+  fi
+  printf '\n'
+  printf '  %s▄▀█ █▀█ ▄▀█ █▀▄ ▄▀█ █▄░█ ▄▀█%s\n' "$c_brand" "$c_0"
+  printf '  %s█▀█ █▀▀ █▀█ █▄▀ █▀█ █░▀█ █▀█%s\n' "$c_crimson" "$c_0"
+  printf '  %sAPADANA%s  %s•%s  %sINSTALLER%s  %s(%s)%s\n' "$c_white" "$c_0" "$c_brand" "$c_0" "$c_dim" "$c_0" "$c_dim" "$APADANA_RELEASE_TAG" "$c_0"
+  printf '  %s──────────────────────────────────────────────────────────%s\n\n' "$c_dim" "$c_0"
+}
+
 say() { printf '%s\n' "$*"; }
-step() { STEP=$((STEP + 1)); printf '%s[%d]%s %s\n' "$c_b" "$STEP" "$c_0" "$*"; }
-ok() { printf '%s ok%s %s\n' "$c_g" "$c_0" "$*"; }
-warn() { printf '%s!!%s %s\n' "$c_y" "$c_0" "$*" >&2; }
-die() { printf '%sxx%s %s\n' "$c_r" "$c_0" "$*" >&2; exit 1; }
+step() {
+  STEP=$((STEP + 1))
+  printf '  %s[%02d]%s %s%s%s\n' "$c_brand" "$STEP" "$c_0" "$c_white" "$*" "$c_0"
+}
+ok() { printf '  %s◆%s %s%s%s\n' "$c_brand" "$c_0" "$c_text" "$*" "$c_0"; }
+warn() { printf '  %s▲%s %s%s%s\n' "$c_warn" "$c_0" "$c_text" "$*" "$c_0" >&2; }
+die() { printf '  %s✕%s %s%s%s\n' "$c_err" "$c_0" "$c_err" "$*" "$c_0" >&2; exit 1; }
 
 os_supported() {
   local id=$1 ver=$2
@@ -81,7 +108,7 @@ PY
 
 release_tag() {
   local tag=${1:-$APADANA_RELEASE_TAG}
-  [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]] || die "expected a version tag such as v1.0.1"
+  [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]] || die "expected a version tag such as v1.0.2"
   printf '%s\n' "$tag"
 }
 
@@ -319,13 +346,18 @@ existing_choice() {
   if [[ $ASSUME_YES == 1 ]]; then
     die "this server already has Apadana. Use --update, --reinstall, or --uninstall"
   fi
-  say "Apadana is already installed." >&2
-  say "  1) update" >&2
-  say "  2) reinstall (erase and install again)" >&2
-  say "  3) uninstall (remove everything)" >&2
-  say "  4) stop" >&2
+  inst_init_theme
+  printf '\n' >&2
+  printf '  %sAPADANA%s  %s•%s  %sEXISTING INSTALLATION DETECTED%s\n' "$c_white" "$c_0" "$c_brand" "$c_0" "$c_warn" "$c_0" >&2
+  printf '  %s──────────────────────────────────────────────────────────%s\n' "$c_dim" "$c_0" >&2
+  printf '  %s[1]%s  %s%-14s%s %s%s%s\n' "$c_brand" "$c_0" "$c_white" "Update"    "$c_0" "$c_dim" "keep data and upgrade to latest release" "$c_0" >&2
+  printf '  %s[2]%s  %s%-14s%s %s%s%s\n' "$c_brand" "$c_0" "$c_white" "Reinstall" "$c_0" "$c_dim" "erase current install and install fresh" "$c_0" >&2
+  printf '  %s[3]%s  %s%-14s%s %s%s%s\n' "$c_brand" "$c_0" "$c_white" "Uninstall" "$c_0" "$c_dim" "remove Apadana and all services"         "$c_0" >&2
+  printf '  %s[4]%s  %s%-14s%s %s%s%s\n' "$c_dim"   "$c_0" "$c_text"  "Cancel"    "$c_0" "$c_dim" "exit without making changes"             "$c_0" >&2
+  printf '  %s──────────────────────────────────────────────────────────%s\n' "$c_dim" "$c_0" >&2
   local reply
-  read -r -p "Choice [1]: " reply
+  printf '  %s›%s %sSelect action [1]:%s ' "$c_brand" "$c_0" "$c_white" "$c_0" >&2
+  read -r reply
   case ${reply:-1} in
     1|update) printf '%s\n' update ;;
     2|reinstall) printf '%s\n' reinstall ;;
@@ -435,6 +467,33 @@ node_api_port_busy() {
   ss -H -lnt | awk '$5 ~ /:8000$/ {found=1} END {exit !found}'
 }
 
+print_setup_link_box() {
+  local url=$1
+  local crimson='' warn_color='' url_color='' note_color='' text_color='' dim_color='' reset=''
+  if [[ -t 1 && -z ${NO_COLOR:-} && ${TERM:-} != dumb ]]; then
+    crimson=$'\033[38;5;160m'
+    warn_color=$'\033[1;33m'
+    url_color=$'\033[1;96m'
+    note_color=$'\033[1;97m'
+    text_color=$'\033[38;5;252m'
+    dim_color=$'\033[38;5;244m'
+    reset=$'\033[0m'
+  fi
+  printf '\n'
+  printf '%s========================================================================%s\n' "$crimson" "$reset"
+  printf '%s  ONE-TIME ADMIN SETUP LINK (OPEN ONCE TO CREATE ADMIN & SIGN IN)%s\n' "$warn_color" "$reset"
+  printf '%s------------------------------------------------------------------------%s\n' "$dim_color" "$reset"
+  printf '\n'
+  printf '%s%s%s\n' "$url_color" "$url" "$reset"
+  printf '\n'
+  printf '%s------------------------------------------------------------------------%s\n' "$dim_color" "$reset"
+  printf '  %s◆%s %sOne-time link: works only once. Save or open it now.%s\n' "$crimson" "$reset" "$note_color" "$reset"
+  printf '  %s◆%s %sLost this link? Run:%s %sapadana setup-link%s\n' "$crimson" "$reset" "$text_color" "$reset" "$note_color" "$reset"
+  printf '  %s◆%s %sServer menu:%s         %sapadana%s\n' "$crimson" "$reset" "$text_color" "$reset" "$note_color" "$reset"
+  printf '%s========================================================================%s\n' "$crimson" "$reset"
+  printf '\n'
+}
+
 run_panel() {
   local bits=$1
   validate_panel_ui_port
@@ -479,9 +538,7 @@ run_panel() {
   rm -rf "$work"
   trap - EXIT
   step "Finished"
-  say "Setup link: ${origin}/setup?token=${token}"
-  say "This link works once. If you lose it, run: apadana setup-link"
-  say "Management: apadana"
+  print_setup_link_box "${origin}/setup?token=${token}"
   unset token token_hash
 }
 
@@ -535,6 +592,9 @@ provision_runtime() {
 
 main() {
   parse_args "$@"
+  if [[ -t 1 ]]; then
+    draw_installer_banner
+  fi
   APADANA_REF=$(release_tag "$VERSION_TAG") || exit 1
   if [[ $ROLE == panel && $DO_UNINSTALL == 0 && $DO_UPDATE == 0 ]]; then validate_panel_ui_port; fi
   check_host

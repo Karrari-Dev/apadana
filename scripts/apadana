@@ -3,7 +3,68 @@ APADANA_REPO="${APADANA_REPO:-Karrari-Dev/apadana}"
 set -euo pipefail
 umask 077
 
-die() { printf 'xx %s\n' "$*" >&2; exit 1; }
+cli_use_color() {
+  [[ -t 1 && -z ${NO_COLOR:-} && ${TERM:-} != dumb ]]
+}
+
+cli_init_theme() {
+  C_BRAND='' C_CRIMSON='' C_WHITE='' C_TEXT='' C_DIM='' C_WARN='' C_URL='' C_ERR='' C_0=''
+  if cli_use_color; then
+    C_BRAND=$'\033[1;38;5;167m'
+    C_CRIMSON=$'\033[38;5;160m'
+    C_WHITE=$'\033[1;97m'
+    C_TEXT=$'\033[38;5;252m'
+    C_DIM=$'\033[38;5;244m'
+    C_WARN=$'\033[1;33m'
+    C_URL=$'\033[1;96m'
+    C_ERR=$'\033[1;38;5;167m'
+    C_0=$'\033[0m'
+  fi
+}
+
+cli_clear() {
+  if [[ -t 1 && ${TERM:-} != dumb ]]; then
+    printf '\033[H\033[2J'
+  fi
+}
+
+cli_rule() {
+  cli_init_theme
+  printf '%s──────────────────────────────────────────────────────────────%s\n' "$C_DIM" "$C_0"
+}
+
+cli_ok() {
+  cli_init_theme
+  printf '  %s◆%s %s%s%s\n' "$C_BRAND" "$C_0" "$C_WHITE" "$*" "$C_0"
+}
+
+cli_warn() {
+  cli_init_theme
+  printf '  %s▲%s %s%s%s\n' "$C_WARN" "$C_0" "$C_TEXT" "$*" "$C_0"
+}
+
+cli_err() {
+  cli_init_theme
+  printf '  %s✕%s %s%s%s\n' "$C_ERR" "$C_0" "$C_ERR" "$*" "$C_0" >&2
+}
+
+draw_sub_header() {
+  local title=$1 subtitle=${2:-}
+  cli_init_theme
+  cli_clear
+  printf '\n'
+  printf '  %sAPADANA%s %s›%s %s%s%s\n' "$C_BRAND" "$C_0" "$C_DIM" "$C_0" "$C_WHITE" "$title" "$C_0"
+  if [[ -n $subtitle ]]; then
+    printf '  %s%s%s\n' "$C_DIM" "$subtitle" "$C_0"
+  fi
+  printf '  %s──────────────────────────────────────────────────────────%s\n\n' "$C_DIM" "$C_0"
+}
+
+die() {
+  cli_init_theme
+  printf '%sxx%s %s\n' "$C_ERR" "$C_0" "$*" >&2
+  exit 1
+}
 say() { printf '%s\n' "$*"; }
 
 role() {
@@ -42,16 +103,84 @@ cmd_start() { need_root; each_unit start; }
 cmd_stop() { need_root; each_unit stop; }
 cmd_restart() { need_root; each_unit restart; }
 
+panel_login_targets() {
+  python3 - "$1" "${2:-}" "${3:-}" <<'PYLOGIN'
+import ipaddress, json, pathlib, sys, urllib.parse
+cfg_path = sys.argv[1]
+panel_url = sys.argv[2].strip()
+origin_url = sys.argv[3].strip()
+cfg_origin = ""
+local_ip = "127.0.0.1"
+try:
+    cfg = json.loads(pathlib.Path(cfg_path).read_text(encoding="utf-8"))
+    cfg_origin = str(cfg.get("origin", "")).strip()
+    listen = str(cfg.get("listen_address", "")).strip()
+    if listen:
+        host_part = listen.rsplit(":", 1)[0].strip("[]")
+        if host_part:
+            addr = ipaddress.ip_address(host_part)
+            if addr.is_unspecified:
+                local_ip = "[::1]" if addr.version == 6 else "127.0.0.1"
+            elif addr.version == 6:
+                local_ip = f"[{addr}]"
+            else:
+                local_ip = str(addr)
+except (OSError, KeyError, TypeError, ValueError):
+    pass
+candidates = []
+for raw in (panel_url, origin_url, cfg_origin):
+    if raw:
+        base = raw.rstrip("/")
+        if base not in candidates:
+            candidates.append(base)
+for base in candidates:
+    parsed = urllib.parse.urlsplit(base)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        continue
+    host = parsed.hostname
+    try:
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError:
+        continue
+    connect_host = f"[{host}]" if ":" in host else host
+    print(f"{connect_host}:{port}:{local_ip}:{port}\t{base}/login/")
+PYLOGIN
+}
+
+panel_login_check() {
+  local panel_url=${1:-} origin_url=${2:-} config=${3:-${APADANA_PANEL_CONFIG:-/etc/apadana/panel-api.json}}
+  local connect_to url
+  while IFS=$'\t' read -r connect_to url; do
+    [[ -n $url ]] || continue
+    if curl -fsS -k -L --noproxy '*' --max-time 8 --connect-to "$connect_to" -o /dev/null "$url" 2>/dev/null; then
+      return 0
+    fi
+    if curl -fsS -k -L --max-time 8 -o /dev/null "$url" 2>/dev/null; then
+      return 0
+    fi
+  done < <(panel_login_targets "$config" "$panel_url" "$origin_url")
+  return 1
+}
+
 cmd_status() {
-  local unit origin
+  local panel_url=${1:-} origin_url=${2:-} config=${APADANA_PANEL_CONFIG:-/etc/apadana/panel-api.json}
+  local unit info_out line
   while IFS= read -r unit; do
     if systemctl cat "$unit" >/dev/null 2>&1; then
       printf '%-32s %s\n' "$unit" "$(systemctl is-active "$unit" 2>/dev/null || true)"
     fi
   done < <(units)
   if [[ $(role) == panel ]]; then
-    origin=$(python3 -c 'import json; print(json.load(open("/etc/apadana/panel-api.json"))["origin"])')
-    if curl -fsS -k -o /dev/null --max-time 8 "$origin/login/"; then
+    if [[ -z $panel_url && -z $origin_url && -x $(panel_bin) && $(id -u) == 0 ]]; then
+      info_out=$("$(panel_bin)" info --config "$config" 2>/dev/null || true)
+      while IFS= read -r line; do
+        case $line in
+          panel:\ *) panel_url=${line#panel: } ;;
+          origin:\ *) origin_url=${line#origin: } ;;
+        esac
+      done <<<"$info_out"
+    fi
+    if panel_login_check "$panel_url" "$origin_url" "$config"; then
       say "login: up"
     else
       say "login: down"
@@ -203,18 +332,57 @@ cmd_domain_lock_reset() {
   fi
 }
 
+print_setup_link_box() {
+  local url=$1
+  cli_init_theme
+  printf '\n'
+  printf '%s========================================================================%s\n' "$C_CRIMSON" "$C_0"
+  printf '%s  ONE-TIME ADMIN SETUP LINK (OPEN ONCE TO CREATE ADMIN & SIGN IN)%s\n' "$C_WARN" "$C_0"
+  printf '%s------------------------------------------------------------------------%s\n' "$C_DIM" "$C_0"
+  printf '\n'
+  printf '%s%s%s\n' "$C_URL" "$url" "$C_0"
+  printf '\n'
+  printf '%s------------------------------------------------------------------------%s\n' "$C_DIM" "$C_0"
+  printf '  %s◆%s %sOne-time link: works only once. Save or open it now.%s\n' "$C_BRAND" "$C_0" "$C_WHITE" "$C_0"
+  printf '  %s◆%s %sLost this link? Run:%s %sapadana setup-link%s\n' "$C_BRAND" "$C_0" "$C_TEXT" "$C_0" "$C_WHITE" "$C_0"
+  printf '  %s◆%s %sServer menu:%s         %sapadana%s\n' "$C_BRAND" "$C_0" "$C_TEXT" "$C_0" "$C_WHITE" "$C_0"
+  printf '%s========================================================================%s\n' "$C_CRIMSON" "$C_0"
+  printf '\n'
+}
+
 cmd_info() {
   need_root
   need_panel
-  "$(panel_bin)" info --config /etc/apadana/panel-api.json || true
+  local config=${APADANA_PANEL_CONFIG:-/etc/apadana/panel-api.json}
+  local info_out line panel_url='' origin_url=''
+  info_out=$("$(panel_bin)" info --config "$config" || true)
+  if [[ -n $info_out ]]; then
+    printf '%s\n' "$info_out"
+    while IFS= read -r line; do
+      case $line in
+        panel:\ *) panel_url=${line#panel: } ;;
+        origin:\ *) origin_url=${line#origin: } ;;
+      esac
+    done <<<"$info_out"
+  fi
   say "services:"
-  cmd_status || true
+  cmd_status "$panel_url" "$origin_url" || true
 }
 
 cmd_setup_link() {
   need_root
   need_panel
-  "$(panel_bin)" setup-link --config /etc/apadana/panel-api.json
+  "$(panel_bin)" setup-link --config "${APADANA_PANEL_CONFIG:-/etc/apadana/panel-api.json}"
+}
+
+cmd_setup_link_menu() {
+  local url
+  url=$(cmd_setup_link) || return $?
+  if [[ $url == http://* || $url == https://* ]]; then
+    print_setup_link_box "$url"
+  elif [[ -n $url ]]; then
+    printf '%s\n' "$url"
+  fi
 }
 
 strip_marked() {
@@ -246,7 +414,7 @@ remove_network() {
   local link family name
   while read -r link; do
     case $link in
-      apd* | apovpn0 | apocs0 | ovpifb0) ip link delete "$link" >/dev/null 2>&1 || true ;;
+      apd* | apovpn0 | apovpn1 | apocs0 | ovpifb0 | ovpifb1) ip link delete "$link" >/dev/null 2>&1 || true ;;
     esac
   done < <(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | cut -d@ -f1)
   modprobe -r ifb >/dev/null 2>&1 || true
@@ -416,7 +584,12 @@ health() {
     done
     return 1
   else
-    systemctl is-active --quiet apadana-agent.service
+    local check
+    for check in 1 2 3; do
+      systemctl is-active --quiet apadana-agent.service || return 1
+      [[ $check -eq 3 ]] || sleep 1
+    done
+    return 0
   fi
 }
 
@@ -446,6 +619,9 @@ save_current() {
   fi
   if [[ -x /opt/apadana/bin/apadana-agent ]]; then
     install -m 0755 /opt/apadana/bin/apadana-agent "$dest/apadana-agent"
+  fi
+  if [[ -x /usr/local/bin/apadana ]]; then
+    install -m 0755 /usr/local/bin/apadana "$dest/apadana"
   fi
   if [[ -f /var/lib/apadana/install/ownership.json ]]; then
     python3 - "$dest/release.json" <<'PY'
@@ -586,6 +762,15 @@ print(json.loads(base64.b64decode(raw["body"]))["release"]["sha256"])
 PY
 }
 
+node_rollback() {
+  local previous=$1
+  swap_binaries "$previous" agent || return 1
+  if [[ ! -f $previous/apadana ]]; then
+    rm -f -- /usr/local/bin/apadana || return 1
+  fi
+  cmd_restart && health
+}
+
 cmd_update() {
   local version='' local_dir='' from_source=0
   while [[ $# -gt 0 ]]; do
@@ -637,15 +822,19 @@ cmd_update() {
     rm -rf "$PREIMAGE"
     PREIMAGE=''
   else
-    swap_binaries "$UPDATE_WORK/tree" || { swap_binaries "$previous"; die "the new files could not be placed. The running version was kept"; }
+    local swap_only=''
+    [[ $(role) == node ]] && swap_only=agent
+    if ! swap_binaries "$UPDATE_WORK/tree" "$swap_only"; then
+      node_rollback "$previous" || die "the previous node version could not be confirmed; recovery files: $previous"
+      die "the new files could not be placed. The previous node version was restored"
+    fi
     cmd_restart || true
   fi
   if ! health; then
     if [[ $(role) == panel ]]; then
       die "the new version is installed but the panel did not answer. Run: apadana status and apadana logs"
     fi
-    swap_binaries "$previous"
-    cmd_restart || true
+    node_rollback "$previous" || die "the previous node version could not be confirmed; recovery files: $previous"
     die "the new version failed its health check and was rolled back"
   fi
   say "Update finished."
@@ -674,118 +863,230 @@ apadana help
 EOF
 }
 
+cli_format_output() {
+  local line plain key value unit state
+  cli_init_theme
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%$'\r'}
+    plain=$(printf '%s' "$line" | sed $'s/\033\\[[0-9;?]*[A-Za-z]//g')
+    if [[ -z ${plain//[[:space:]]/} ]]; then
+      printf '\n'
+      continue
+    fi
+    plain=${plain#"${plain%%[![:space:]]*}"}
+    if [[ $line == *$'\033'* ]]; then
+      printf '  %s\n' "$line"
+    elif [[ $plain =~ ^(apadana[-a-z0-9]*\.(service|socket))[[:space:]]+([a-z-]+)$ ]]; then
+      unit=${BASH_REMATCH[1]} state=${BASH_REMATCH[3]}
+      if [[ $state == active ]]; then
+        printf '  %s%-32s%s %s● %s%s\n' "$C_TEXT" "$unit" "$C_0" "$C_WHITE" "$state" "$C_0"
+      else
+        printf '  %s%-32s%s %s○ %s%s\n' "$C_TEXT" "$unit" "$C_0" "$C_BRAND" "$state" "$C_0"
+      fi
+    elif [[ $plain =~ ^([A-Za-z][A-Za-z0-9_-]*):[[:space:]]*(.*)$ ]]; then
+      key=${BASH_REMATCH[1]} value=${BASH_REMATCH[2]}
+      if [[ $value == http://* || $value == https://* ]]; then
+        printf '  %s%s:%s %s%s%s\n' "$C_DIM" "$key" "$C_0" "$C_URL" "$value" "$C_0"
+      elif [[ $value == up || $value == active || $value == online ]]; then
+        printf '  %s%s:%s %s● %s%s\n' "$C_DIM" "$key" "$C_0" "$C_WHITE" "$value" "$C_0"
+      elif [[ $value == down || $value == inactive || $value == failed || $value == offline ]]; then
+        printf '  %s%s:%s %s○ %s%s\n' "$C_DIM" "$key" "$C_0" "$C_BRAND" "$value" "$C_0"
+      else
+        printf '  %s%s:%s %s%s%s\n' "$C_DIM" "$key" "$C_0" "$C_WHITE" "$value" "$C_0"
+      fi
+    elif [[ $plain == xx\ * ]]; then
+      cli_err "${plain#xx }"
+    elif [[ $plain == *failed* || $plain == *error* || $plain == *unreadable* || $plain == *unavailable* || $plain == "usage:"* ]]; then
+      printf '  %s✕%s %s%s%s\n' "$C_ERR" "$C_0" "$C_ERR" "$plain" "$C_0"
+    elif [[ $plain == "an administrator already exists" || $plain == *cancelled* || $plain == "no administrator exists" ]]; then
+      cli_warn "$plain"
+    elif [[ $plain == /* && $plain != *' '* ]]; then
+      printf '  %s%s%s\n' "$C_URL" "$plain" "$C_0"
+    elif [[ $plain == *finished* || $plain == *updated* || $plain == *restored* || $plain == "https off:"* || $plain == *" is off" || $plain == *removed* ]]; then
+      cli_ok "$plain"
+    else
+      printf '  %s%s%s\n' "$C_TEXT" "$plain" "$C_0"
+    fi
+  done
+}
+
 confirm_action() {
   local prompt=$1 reply
-  printf '%s [yes]: ' "$prompt"
+  cli_init_theme
+  printf '  %s▲%s %s%s%s %s[yes]:%s ' "$C_WARN" "$C_0" "$C_WHITE" "$prompt" "$C_0" "$C_DIM" "$C_0"
   read -r reply || return 1
   [[ $reply == yes ]]
 }
 
 menu_run() {
   set +e
-  "$@"
-  local code=$?
+  "$@" 2>&1 | cli_format_output
+  local code=${PIPESTATUS[0]}
   set -e
   return "$code"
 }
 
+draw_menu_item() {
+  local num=$1 label=$2 hint=$3
+  printf '  %s[%2s]%s  %s%-36s%s %s%s%s\n' "$C_BRAND" "$num" "$C_0" "$C_WHITE" "$label" "$C_0" "$C_DIM" "$hint" "$C_0"
+}
+
 draw_menu() {
-  local state=OFFLINE
+  cli_init_theme
+  cli_clear
+  local state=OFFLINE state_badge='' ver=''
   if [[ $(role) == panel ]] && systemctl is-active apadana-panel.service >/dev/null 2>&1; then
     state=ONLINE
+    state_badge="${C_WHITE}● ONLINE${C_0}"
+  else
+    state_badge="${C_BRAND}○ OFFLINE${C_0}"
   fi
-  printf '%s\n' '     APADANA'
-  printf '  SERVER CONTROL\n'
-  printf '  status: %s\n' "$state"
   if [[ -x $(panel_bin) ]]; then
-    "$(panel_bin)" version 2>/dev/null || true
+    ver=$("$(panel_bin)" version 2>/dev/null || true)
   fi
-  printf '%s\n' \
-    '  [1]  Restart panel services' \
-    '  [2]  Reset admin username and password' \
-    '  [3]  Change panel public port' \
-    '  [4]  Update' \
-    '  [5]  Uninstall' \
-    '  [6]  Show panel info' \
-    '  [7]  Turn off HTTPS / domain lock' \
-    '  [8]  Reset admin domain login lock' \
-    '  [9]  Disable admin two-factor' \
-    '  [10] Backup' \
-    '  [11] Restore' \
-    '  [12] Setup link' \
-    '  [13] Logs' \
-    '  [0]  Exit'
+  printf '\n'
+  printf '  %s▄▀█ █▀█ ▄▀█ █▀▄ ▄▀█ █▄░█ ▄▀█%s\n' "$C_BRAND" "$C_0"
+  printf '  %s█▀█ █▀▀ █▀█ █▄▀ █▀█ █░▀█ █▀█%s\n' "$C_CRIMSON" "$C_0"
+  printf '  %sAPADANA%s  %s•%s  %sSERVER CONTROL%s\n' "$C_WHITE" "$C_0" "$C_BRAND" "$C_0" "$C_DIM" "$C_0"
+  printf '  %s──────────────────────────────────────────────────────────%s\n' "$C_DIM" "$C_0"
+  if [[ -n $ver ]]; then
+    printf '  %sStatus:%s %s   %s│%s   %s%s%s\n' "$C_DIM" "$C_0" "$state_badge" "$C_DIM" "$C_0" "$C_TEXT" "$ver" "$C_0"
+  else
+    printf '  %sStatus:%s %s\n' "$C_DIM" "$C_0" "$state_badge"
+  fi
+  printf '  %s──────────────────────────────────────────────────────────%s\n\n' "$C_DIM" "$C_0"
+
+  printf '  %sSERVICE & PANEL%s\n' "$C_DIM" "$C_0"
+  draw_menu_item "1"  "Show panel info"                   "URLs & health"
+  draw_menu_item "2"  "Restart panel services"            "reload all units"
+  draw_menu_item "3"  "Setup link"                        "one-time admin link"
+  draw_menu_item "4"  "Logs"                              "service journal"
+  printf '\n'
+
+  printf '  %sACCESS & SECURITY%s\n' "$C_DIM" "$C_0"
+  draw_menu_item "5"  "Reset admin username and password" "update credentials"
+  draw_menu_item "6"  "Change panel public port"          "1024-65535"
+  draw_menu_item "7"  "Turn off HTTPS / domain lock"      "fallback to HTTP"
+  draw_menu_item "8"  "Reset admin domain login lock"     "clear host lock"
+  draw_menu_item "9"  "Disable admin two-factor"          "clear MFA"
+  printf '\n'
+
+  printf '  %sMAINTENANCE%s\n' "$C_DIM" "$C_0"
+  draw_menu_item "10" "Update"                            "upgrade release"
+  draw_menu_item "11" "Backup"                            "export snapshot"
+  draw_menu_item "12" "Restore"                           "import snapshot"
+  draw_menu_item "13" "Uninstall"                         "remove Apadana"
+  printf '\n'
+  printf '  %s──────────────────────────────────────────────────────────%s\n' "$C_DIM" "$C_0"
+  draw_menu_item "0"  "Exit"                              "close menu"
+  printf '\n'
 }
 
 menu_choice() {
   local choice=$1
+  cli_init_theme
   case $choice in
-    1) menu_run cmd_restart ;;
+    1)
+      draw_sub_header "Panel Info & Status" "Endpoints, admin account, and service health"
+      menu_run cmd_info
+      ;;
     2)
+      draw_sub_header "Restart Panel Services" "Reloading all active Apadana services"
+      menu_run cmd_restart
+      ;;
+    3)
+      draw_sub_header "One-Time Setup Link" "Generate or inspect initial admin setup URL"
+      menu_run cmd_setup_link_menu
+      ;;
+    4)
+      draw_sub_header "Service Logs" "Recent Apadana journal entries"
+      menu_run cmd_logs
+      ;;
+    5)
+      draw_sub_header "Reset Admin Credentials" "Update panel admin username and password"
       local user secret
-      printf 'New username, or empty to keep the current name: '
+      printf '  %s›%s %sNew username (empty to keep current):%s ' "$C_BRAND" "$C_0" "$C_TEXT" "$C_0"
       read -r user || return 0
-      printf 'New password: '
+      printf '  %s›%s %sNew password:%s ' "$C_BRAND" "$C_0" "$C_TEXT" "$C_0"
       read -r -s secret || return 0
       printf '\n'
       local again
-      printf 'Repeat password: '
+      printf '  %s›%s %sRepeat password:%s ' "$C_BRAND" "$C_0" "$C_TEXT" "$C_0"
       read -r -s again || return 0
       printf '\n'
       if [[ -z "$secret" || "$secret" != "$again" ]]; then
-        printf 'Passwords do not match.\n'
+        cli_err "Passwords do not match."
         return 0
       fi
       menu_run cmd_reset_admin "$user" "$secret"
       ;;
-    3)
+    6)
+      draw_sub_header "Change Panel Port" "Set a new management UI port (1024-65535)"
       local port
-      printf 'New panel port (1024-65535): '
+      printf '  %s›%s %sNew panel port (1024-65535):%s ' "$C_BRAND" "$C_0" "$C_TEXT" "$C_0"
       read -r port || return 0
       menu_run cmd_port "$port"
       ;;
-    4) menu_run cmd_update ;;
-    5)
-      if confirm_action 'Uninstall Apadana? Type yes'; then
-        menu_run cmd_uninstall --yes
-      fi
-      ;;
-    6) menu_run cmd_info ;;
     7)
+      draw_sub_header "Turn Off HTTPS / Domain Lock" "Disable TLS for panel, subscription, and resellers"
       local reply
-      printf 'Turn off HTTPS for panel, subscription, and resellers? Type YES: '
+      printf '  %s▲%s %sTurn off HTTPS for panel, subscription, and resellers? Type YES:%s ' "$C_WARN" "$C_0" "$C_WHITE" "$C_0"
       read -r reply || return 0
       if [[ $reply == YES ]]; then
         menu_run cmd_ssl_disable all
+      else
+        cli_warn "Cancelled."
       fi
       ;;
     8)
+      draw_sub_header "Reset Domain Login Lock" "Allow admin login from any host or IP"
       if confirm_action 'Reset the admin domain login lock? Type yes'; then
         menu_run cmd_domain_lock_reset
+      else
+        cli_warn "Cancelled."
       fi
       ;;
     9)
+      draw_sub_header "Disable Admin Two-Factor" "Clear TOTP two-factor authentication for admin"
       if confirm_action 'Disable admin two-factor? Type yes'; then
         menu_run cmd_mfa_disable
+      else
+        cli_warn "Cancelled."
       fi
       ;;
-    10) menu_run cmd_backup ;;
+    10)
+      draw_sub_header "Update Apadana" "Checking for and applying the latest release"
+      menu_run cmd_update
+      ;;
     11)
+      draw_sub_header "Create Backup" "Export database and configuration snapshot"
+      menu_run cmd_backup
+      ;;
+    12)
+      draw_sub_header "Restore Backup" "Restore panel state from an archive file"
       local archive
-      printf 'Archive path: '
+      printf '  %s›%s %sArchive path:%s ' "$C_BRAND" "$C_0" "$C_TEXT" "$C_0"
       read -r archive || return 0
       if confirm_action 'Restore this archive? Type yes'; then
         menu_run cmd_restore "$archive"
+      else
+        cli_warn "Cancelled."
       fi
       ;;
-    12) menu_run cmd_setup_link ;;
-    13) menu_run cmd_logs ;;
+    13)
+      draw_sub_header "Uninstall Apadana" "Remove services and binaries from this server"
+      if confirm_action 'Uninstall Apadana? Type yes'; then
+        menu_run cmd_uninstall --yes
+      else
+        cli_warn "Cancelled."
+      fi
+      ;;
     0)
-      printf 'Goodbye.\n'
+      printf '  %sGoodbye.%s\n' "$C_DIM" "$C_0"
       return 0
       ;;
     *)
-      printf 'Unknown option.\n'
+      cli_err "Unknown option."
       return 0
       ;;
   esac
@@ -793,11 +1094,12 @@ menu_choice() {
 
 run_menu() {
   local choice
+  cli_init_theme
   while true; do
     draw_menu
-    printf 'Select: '
+    printf '  %s›%s %sSelect an option:%s ' "$C_BRAND" "$C_0" "$C_WHITE" "$C_0"
     if ! read -r choice; then
-      printf 'Goodbye.\n'
+      printf '\n  %sGoodbye.%s\n' "$C_DIM" "$C_0"
       return 0
     fi
     if [[ $choice == 0 ]]; then
@@ -805,11 +1107,11 @@ run_menu() {
       return 0
     fi
     menu_choice "$choice" || true
-    printf 'Press Enter to return.\n'
+    printf '\n  %s──────────────────────────────────────────────────────────%s\n' "$C_DIM" "$C_0"
+    printf '  %sPress Enter to return.%s' "$C_DIM" "$C_0"
     read -r _ || return 0
   done
 }
-
 main() {
   if [[ $# -eq 0 ]]; then
     if [[ -t 0 ]]; then

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -17,6 +18,8 @@ import (
 	"sync"
 	"time"
 
+	"apadana.local/apadana"
+	"apadana.local/apadana/scripts"
 	"golang.org/x/crypto/ssh"
 
 	"github.com/jackc/pgx/v5"
@@ -113,7 +116,7 @@ func (s *Service) createProvision(ctx context.Context, p Provision) (string, int
 			return err
 		}
 		var err error
-		id, token, err = s.insertNode(ctx, tx, p.Name, p.Region, p.Address, p.SSH.Port, p.Protocols, p.OpenVPNPort, p.WireGuardPort, p.AnyConnectPort, p.AnyConnectUDP, p.OpenVPNTransport, p.PanelURL)
+		id, token, err = s.insertNode(ctx, tx, p.Name, p.Region, p.Address, p.SSH.Port, p.Protocols, p.OpenVPNPort, p.OpenVPNTCPPort, p.WireGuardPort, p.AnyConnectPort, p.AnyConnectUDP, p.OpenVPNTransport, p.PanelURL)
 		return err
 	})
 	return token, id, err
@@ -190,6 +193,9 @@ func installCommand(p Provision, certPin string) string {
 	}
 	if p.OpenVPNPort > 0 {
 		parts = append(parts, "--openvpn-port", strconv.Itoa(p.OpenVPNPort))
+	}
+	if p.OpenVPNTCPPort > 0 {
+		parts = append(parts, "--openvpn-tcp-port", strconv.Itoa(p.OpenVPNTCPPort))
 	}
 	if p.WireGuardPort > 0 {
 		parts = append(parts, "--wireguard-port", strconv.Itoa(p.WireGuardPort))
@@ -318,39 +324,23 @@ func (s *Service) maintain(jobID string, n Node, kind string, cred SSH, panelURL
 			return
 		}
 	case "update_agent":
-		binary, err := agentBinary()
-		if err != nil {
-			s.fail(ctx, jobID, err)
+		target := apadana.ReleaseVersion()
+		command, commandErr := updateNodeCommand(target, scripts.NodeUpdater)
+		if commandErr != nil {
+			s.fail(ctx, jobID, commandErr)
 			return
 		}
-		s.appendLog(ctx, jobID, "Replacing the agent file.")
-		if err = upload(ctx, client, binary, "/opt/apadana/bin/apadana-agent"); err != nil {
-			s.fail(ctx, jobID, err)
-			return
-		}
-		panelURL = s.readyPanelURL(panelURL)
-		if panelURL == "" {
-			panelURL = n.PanelURL
-		}
+		s.appendLog(ctx, jobID, "Running the official node updater for v"+target+".")
 		started := time.Now()
-		command := "chmod 0700 /opt/apadana/bin/apadana-agent && systemctl restart apadana-agent"
-		if validPanelURL(panelURL) {
-			command = "chmod 0700 /opt/apadana/bin/apadana-agent && /opt/apadana/bin/apadana-agent reconnect --panel " + shellQuote(panelURL)
-			_, _ = s.pool.Exec(ctx, `UPDATE remote_nodes SET panel_url=$2, updated_at=clock_timestamp() WHERE id=$1`, n.ID, panelURL)
-		}
-		if err = runRemote(ctx, client, command, "", "", ""); err != nil {
+		if err = runRemoteInput(ctx, client, command, "", "", cred.Password, strings.NewReader(scripts.NodeUpdater)); err != nil {
 			s.fail(ctx, jobID, err)
 			return
 		}
-		if err = s.waitHeartbeat(ctx, n.ID, started); err != nil {
-			s.appendLog(ctx, jobID, "The new agent did not report. Putting the previous agent back.")
-			if runRemote(ctx, client, restoreCommand("/opt/apadana/bin/apadana-agent"), "", "", "") != nil {
-				s.appendLog(ctx, jobID, "The previous agent could not be put back.")
-			}
-			s.fail(ctx, jobID, err)
+		s.appendLog(ctx, jobID, "Waiting for the node to report v"+target+".")
+		if err = s.waitNodeHeartbeat(ctx, n.ID, started, target); err != nil {
+			s.fail(ctx, jobID, fmt.Errorf("the installed node version could not be confirmed: %w", err))
 			return
 		}
-		s.queueSharedKey(ctx, n.ID)
 	default:
 		s.fail(ctx, jobID, ErrInvalid)
 		return
@@ -362,13 +352,13 @@ func AgentBinary() (string, error) {
 	return agentBinary()
 }
 
-func ManualCommand(panel string, protocols []string, transport string, openvpn, wireguard, anyconnect, anyconnectUDP int, pool, token string) string {
+func ManualCommand(panel string, protocols []string, transport string, openvpn, openvpnTCP, wireguard, anyconnect, anyconnectUDP int, pool, token string) string {
 	if transport == "" {
 		transport = "udp"
 	}
 	command := installCommand(Provision{
 		PanelURL: readyPanelURL(panel), Protocols: protocols, OpenVPNTransport: transport,
-		OpenVPNPort: openvpn, WireGuardPort: wireguard, WireGuardPool: pool, AnyConnectPort: anyconnect, AnyConnectUDP: anyconnectUDP,
+		OpenVPNPort: openvpn, OpenVPNTCPPort: openvpnTCP, WireGuardPort: wireguard, WireGuardPool: pool, AnyConnectPort: anyconnect, AnyConnectUDP: anyconnectUDP,
 	}, "")
 	command = strings.ReplaceAll(command, "/root/apadana-agent", "./apadana-agent")
 	return "export APADANA_ENROLL_TOKEN=" + shellQuote(token) + " && export APADANA_L2TP_PSK=" + shellQuote(panelPSK()) + " && " + command
@@ -377,14 +367,19 @@ func ManualCommand(panel string, protocols []string, transport string, openvpn, 
 func (s *Service) readyPanelURL(raw string) string { return readyPanelURL(raw) }
 
 func (s *Service) waitHeartbeat(ctx context.Context, id int64, started time.Time) error {
+	return s.waitNodeHeartbeat(ctx, id, started, "")
+}
+
+func (s *Service) waitNodeHeartbeat(ctx context.Context, id int64, started time.Time, version string) error {
 	deadline := time.Now().Add(90 * time.Second)
 	for {
 		var at *time.Time
-		err := s.pool.QueryRow(ctx, `SELECT last_heartbeat_at FROM remote_nodes WHERE id=$1`, id).Scan(&at)
+		var current string
+		err := s.pool.QueryRow(ctx, `SELECT last_heartbeat_at,agent_version FROM remote_nodes WHERE id=$1`, id).Scan(&at, &current)
 		if err != nil {
 			return err
 		}
-		if at != nil && at.After(started) {
+		if heartbeatMatches(at, started, current, version) {
 			return nil
 		}
 		if !time.Now().Before(deadline) {
@@ -543,6 +538,10 @@ func restoreCommand(remote string) string {
 }
 
 func runRemote(ctx context.Context, client *ssh.Client, command, token, certPin, secret string) error {
+	return runRemoteInput(ctx, client, command, token, certPin, secret, nil)
+}
+
+func runRemoteInput(ctx context.Context, client *ssh.Client, command, token, certPin, secret string, input io.Reader) error {
 	session, err := client.NewSession()
 	if err != nil {
 		return ErrUnreached
@@ -556,6 +555,7 @@ func runRemote(ctx context.Context, client *ssh.Client, command, token, certPin,
 		command = "export APADANA_ENROLL_TOKEN=" + shellQuote(token) + "; " + command
 	}
 	command += " 2>&1"
+	session.Stdin = input
 	session.Stdout = &output
 	done := make(chan error, 1)
 	go func() { done <- session.Run(command) }()

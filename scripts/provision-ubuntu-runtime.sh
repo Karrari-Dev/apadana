@@ -62,7 +62,7 @@ if [[ -z $existing_clusters && ! -e /var/lib/apadana/postgresql/PG_VERSION && ! 
   fi
   printf '\n# Temporary APADANA runtime provisioning override.\ncreate_main_cluster = false\n' >> "$cluster_config"
 fi
-DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y "${pg_packages[@]}" systemd wireguard-tools iproute2 nftables passwd util-linux openvpn ocserv xl2tpd strongswan-starter certbot
+DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y "${pg_packages[@]}" systemd wireguard-tools iproute2 nftables passwd util-linux openvpn ocserv xl2tpd strongswan-starter libstrongswan-standard-plugins libcharon-extra-plugins certbot
 systemctl stop ocserv.service openvpn.service xl2tpd.service strongswan-starter.service >/dev/null 2>&1 || true
 systemctl disable ocserv.service openvpn.service xl2tpd.service strongswan-starter.service >/dev/null 2>&1 || true
 systemctl mask ocserv.service openvpn.service xl2tpd.service strongswan-starter.service >/dev/null 2>&1 || true

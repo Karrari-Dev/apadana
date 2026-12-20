@@ -125,6 +125,7 @@ func hostRoot(name string, args []string, out, errOut io.Writer) int {
 			_, _ = fmt.Fprintln(errOut, "restore failed")
 			return 1
 		}
+		restartRestoredRuntime()
 		_, _ = fmt.Fprintln(out, "restored")
 		return 0
 	default:
@@ -341,23 +342,121 @@ func applyPort(ctx context.Context, pool *pgxpool.Pool, path string, cfg panelap
 	return nil
 }
 
-func printInfo(ctx context.Context, pool *pgxpool.Pool, cfg panelapi.Config, out io.Writer) int {
-	var admin, address string
+type panelEndpointInfo struct {
+	PanelURL string
+	SubURL   string
+	Origin   string
+}
+
+func resolvePanelEndpoints(origin, address, subAddress, prefix, panelSSLHost, subSSLHost string, port, sub int) panelEndpointInfo {
+	parsed, _ := url.Parse(origin)
+	originScheme := "http"
+	originHost := ""
+	originPort := ""
+	if parsed != nil {
+		if parsed.Scheme == "https" {
+			originScheme = "https"
+		}
+		originHost = parsed.Hostname()
+		originPort = parsed.Port()
+	}
+	panelPort := port
+	if panelPort <= 0 && originPort != "" {
+		if v, err := strconv.Atoi(originPort); err == nil {
+			panelPort = v
+		}
+	}
+	panelScheme := originScheme
+	panelHost := address
+	if panelHost == "" {
+		panelHost = originHost
+	}
+	if panelSSLHost != "" {
+		panelScheme = "https"
+		panelHost = panelSSLHost
+	}
+	subScheme := "http"
+	subHost := subAddress
+	if subHost == "" {
+		subHost = address
+	}
+	if subHost == "" {
+		subHost = originHost
+	}
+	if subSSLHost != "" {
+		subScheme = "https"
+		subHost = subSSLHost
+	} else if sub > 0 && sub == panelPort && panelScheme == "https" {
+		subScheme = "https"
+		subHost = panelHost
+	}
+	displayOrigin := origin
+	if panelSSLHost != "" {
+		p := ""
+		if panelPort > 0 {
+			p = strconv.Itoa(panelPort)
+		} else if originPort != "" {
+			p = originPort
+		}
+		if p != "" && p != "443" {
+			displayOrigin = "https://" + net.JoinHostPort(panelSSLHost, p)
+		} else {
+			displayOrigin = "https://" + panelSSLHost
+		}
+	}
+	panelAuthority := panelHost
+	if panelPort > 0 {
+		panelAuthority = net.JoinHostPort(panelHost, strconv.Itoa(panelPort))
+	}
+	subAuthority := subHost
+	if sub > 0 {
+		subAuthority = net.JoinHostPort(subHost, strconv.Itoa(sub))
+	}
+	normalizedPrefix := strings.Trim(strings.TrimSpace(prefix), "/")
+	if normalizedPrefix != "" {
+		normalizedPrefix = "/" + normalizedPrefix
+	}
+	return panelEndpointInfo{
+		PanelURL: fmt.Sprintf("%s://%s%s", panelScheme, panelAuthority, normalizedPrefix),
+		SubURL:   fmt.Sprintf("%s://%s", subScheme, subAuthority),
+		Origin:   displayOrigin,
+	}
+}
+
+func loadPanelEndpoints(ctx context.Context, pool *pgxpool.Pool, cfg panelapi.Config) panelEndpointInfo {
+	var address, subAddress, prefix string
 	var port, sub int
-	var prefix string
+	_ = pool.QueryRow(ctx, `SELECT COALESCE(server_address,''), ui_port, subscription_ui_port, COALESCE(path_prefix,''), COALESCE(subscription_server_address,'') FROM panel_settings WHERE id=1`).Scan(&address, &port, &sub, &prefix, &subAddress)
+	var panelSSLHost, subSSLHost string
+	rows, err := pool.Query(ctx, `SELECT surface, hostname FROM panel_ssl_bindings WHERE reseller_id=0 AND status='active' ORDER BY is_primary DESC, id ASC`)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var surface, host string
+			if rows.Scan(&surface, &host) != nil {
+				continue
+			}
+			if surface == "panel" && panelSSLHost == "" {
+				panelSSLHost = host
+			} else if surface == "subscription" && subSSLHost == "" {
+				subSSLHost = host
+			}
+		}
+	}
+	return resolvePanelEndpoints(cfg.Origin, address, subAddress, prefix, panelSSLHost, subSSLHost, port, sub)
+}
+
+func printInfo(ctx context.Context, pool *pgxpool.Pool, cfg panelapi.Config, out io.Writer) int {
+	var admin string
 	_ = pool.QueryRow(ctx, `SELECT username FROM identity_admins WHERE role='admin' AND enabled ORDER BY id LIMIT 1`).Scan(&admin)
-	_ = pool.QueryRow(ctx, `SELECT COALESCE(server_address,''), ui_port, subscription_ui_port, COALESCE(path_prefix,'') FROM panel_settings WHERE id=1`).Scan(&address, &port, &sub, &prefix)
 	if admin == "" {
 		admin = "none"
 	}
-	if address == "" {
-		parsed, _ := url.Parse(cfg.Origin)
-		address = parsed.Hostname()
-	}
-	_, _ = fmt.Fprintf(out, "panel: http://%s:%d%s\n", address, port, prefix)
-	_, _ = fmt.Fprintf(out, "subscription: http://%s:%d\n", address, sub)
+	ep := loadPanelEndpoints(ctx, pool, cfg)
+	_, _ = fmt.Fprintf(out, "panel: %s\n", ep.PanelURL)
+	_, _ = fmt.Fprintf(out, "subscription: %s\n", ep.SubURL)
 	_, _ = fmt.Fprintf(out, "admin: %s\n", admin)
-	_, _ = fmt.Fprintf(out, "origin: %s\n", cfg.Origin)
+	_, _ = fmt.Fprintf(out, "origin: %s\n", ep.Origin)
 	_, _ = fmt.Fprintf(out, "config: /etc/apadana/panel-api.json\n")
 	rows, err := pool.Query(ctx, `SELECT l.name, n.agent_version, n.status FROM remote_nodes n JOIN user_locations l ON l.id=n.id ORDER BY n.id`)
 	if err == nil {
@@ -390,6 +489,7 @@ func stopPanelForRestore(errOut io.Writer) (func(), int) {
 
 var applyRestoreSSL = backup.ApplySSL
 var runHostCommand = backup.RunCommand
+var restartRestoredRuntime = backup.RestartRuntimeServices
 
 func concludeRestore(runtime, job, journal string, uid, gid int) string {
 	token := restoreStatus(runtime, job)

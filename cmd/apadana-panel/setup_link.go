@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 
 	"apadana.local/apadana/internal/app/panelapi"
@@ -68,6 +69,11 @@ func setupLink(args []string, out, errOut io.Writer) int {
 		_, _ = fmt.Fprintln(errOut, "panel address is invalid")
 		return 1
 	}
-	_, _ = fmt.Fprintf(out, "%s://%s/setup?token=%s\n", parsed.Scheme, parsed.Host, token)
+	ep := loadPanelEndpoints(ctx, pool, cfg)
+	base := strings.TrimRight(ep.PanelURL, "/")
+	if base == "" {
+		base = fmt.Sprintf("%s://%s", parsed.Scheme, parsed.Host)
+	}
+	_, _ = fmt.Fprintf(out, "%s/setup?token=%s\n", base, token)
 	return 0
 }
