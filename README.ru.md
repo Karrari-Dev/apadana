@@ -1,6 +1,6 @@
 # Apadana
 
-[English](README.md) · [فارسی](README.fa.md) · [Релиз v1.0.1](https://github.com/Karrari-Dev/apadana/releases/tag/v1.0.1)
+[English](README.md) · [فارسی](README.fa.md) · [Релиз v1.0.2](https://github.com/Karrari-Dev/apadana/releases/tag/v1.0.2)
 
 Apadana — панель с открытым исходным кодом для управления VPN на собственных Linux-серверах. В одной панели можно управлять пользователями и узлами, отслеживать сеансы и трафик, задавать квоты и делегировать ограниченный доступ реселлерам.
 
@@ -16,7 +16,7 @@ Apadana — панель с открытым исходным кодом для 
 На сервере нужны systemd, root или sudo и устройство `/dev/net/tun`. Перед запуском проверьте содержимое скрипта, привязанного к версии релиза.
 
 ```bash
-curl -fsSLo install-apadana.sh https://raw.githubusercontent.com/Karrari-Dev/apadana/v1.0.1/install.sh
+curl -fsSLo install-apadana.sh https://raw.githubusercontent.com/Karrari-Dev/apadana/v1.0.2/install.sh
 sudo bash install-apadana.sh
 ```
 
@@ -26,7 +26,7 @@ sudo bash install-apadana.sh
 
 ## Файлы и поддержка
 
-На [странице релиза](https://github.com/Karrari-Dev/apadana/releases/tag/v1.0.1) доступны архивы для amd64 и arm64 и файл `SHA256SUMS`. Сообщая об ошибке в [GitHub Issues](https://github.com/Karrari-Dev/apadana/issues), укажите версию, ОС и шаги воспроизведения. Не публикуйте пароли, токены, закрытые ключи и адреса серверов.
+На [странице релиза](https://github.com/Karrari-Dev/apadana/releases/tag/v1.0.2) доступны архивы для amd64 и arm64 и файл `SHA256SUMS`. Сообщая об ошибке в [GitHub Issues](https://github.com/Karrari-Dev/apadana/issues), укажите версию, ОС и шаги воспроизведения. Не публикуйте пароли, токены, закрытые ключи и адреса серверов.
 
 ## Сообщество и поддержка
 
