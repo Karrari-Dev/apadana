@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestPrepareProductRefusesOtherDirectories(t *testing.T) {
@@ -25,7 +26,7 @@ func TestSyncProductConfigsRewritesStaleFiles(t *testing.T) {
 	if err := os.WriteFile(confPath, []byte("[global]\nport = 1701\n[lns default]\nrequire chap = yes\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(optPath, []byte("auth\nrefuse-pap\nrequire-chap\n"), 0600); err != nil {
+	if err := os.WriteFile(optPath, []byte("require-mschap-v2\nauth\nmtu 1400\nmru 1400\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := syncProductConfigs(dir); err != nil {
@@ -62,5 +63,21 @@ func TestPrepareInstalledL2TPDirectory(t *testing.T) {
 	}
 	if udpBound(ListenPort) != before1701 || tcpBound(443) != before443 || udpBound(500) != before500 || udpBound(4500) != before4500 || tcpBound(ListenPort) != beforeTCP {
 		t.Fatal("preparing the directory opened a port")
+	}
+}
+
+func TestWaitForUDPListenerSucceedsWithoutOtherPortChecks(t *testing.T) {
+	done := make(chan struct{})
+	checks := 0
+	ok := waitForUDPListener(done, func() bool {
+		checks++
+		return checks >= 2
+	}, time.Second)
+	if !ok {
+		t.Fatal("listener readiness did not succeed when udp port became bound")
+	}
+	close(done)
+	if waitForUDPListener(done, func() bool { return false }, time.Second) {
+		t.Fatal("exited daemon was treated as ready")
 	}
 }

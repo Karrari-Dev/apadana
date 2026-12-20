@@ -162,7 +162,6 @@ func Start(dir string) (*Running, error) {
 	if !productReady(dir) || udpBound(ListenPort) {
 		return nil, ErrDaemon
 	}
-	was443, was500, was4500, wasTCP := tcpBound(443), udpBound(500), udpBound(4500), tcpBound(ListenPort)
 	bin, err := exec.LookPath("xl2tpd")
 	if err != nil {
 		return nil, ErrDaemon
@@ -194,20 +193,27 @@ func Start(dir string) (*Running, error) {
 		_ = logFile.Close()
 		close(running.done)
 	}()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		select {
-		case <-running.done:
-			return nil, ErrDaemon
-		default:
-		}
-		if udpBound(ListenPort) && tcpBound(443) == was443 && udpBound(500) == was500 && udpBound(4500) == was4500 && tcpBound(ListenPort) == wasTCP {
-			return running, nil
-		}
-		time.Sleep(100 * time.Millisecond)
+	if waitForUDPListener(running.done, func() bool { return udpBound(ListenPort) }, 5*time.Second) {
+		return running, nil
 	}
 	running.Stop()
 	return nil, ErrDaemon
+}
+
+func waitForUDPListener(done <-chan struct{}, bound func() bool, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		select {
+		case <-done:
+			return false
+		default:
+		}
+		if bound() {
+			return true
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return false
 }
 
 func (r *Running) Done() <-chan struct{} { return r.done }
