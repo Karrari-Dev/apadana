@@ -230,25 +230,22 @@ export function MaintainNodeDialog({
         password: values.sshPassword || undefined,
         private_key: values.authMethod === "key" ? values.sshPrivateKey : undefined,
       };
-      const host = (values.panelApiAddress ?? "").trim() || panelHostRef.current;
-      if (panelApiNeedsDomain(values.panelApiScheme, host)) {
-        form.setError("panelApiAddress", { message: t("nodes.ssh.panelApiHttpsNeedsDomain") });
-        return;
-      }
-      const origin = resolvePanelApiAddress(values.panelApiScheme, host, "");
-      if (!origin) {
-        form.setError("panelApiAddress", { message: t("nodes.ssh.panelApiInvalid") });
-        return;
-      }
-      const payload = {
-        ssh,
-        panel_api_address: origin,
-        panel_api_scheme: values.panelApiScheme,
+      const startJob = () => {
+        if (action !== "reconnect") return nodesApi.updateAgent(node.id, { ssh });
+        const host = (values.panelApiAddress ?? "").trim() || panelHostRef.current;
+        if (panelApiNeedsDomain(values.panelApiScheme, host)) {
+          form.setError("panelApiAddress", { message: t("nodes.ssh.panelApiHttpsNeedsDomain") });
+          return;
+        }
+        const origin = resolvePanelApiAddress(values.panelApiScheme, host, "");
+        if (!origin) {
+          form.setError("panelApiAddress", { message: t("nodes.ssh.panelApiInvalid") });
+          return;
+        }
+        return nodesApi.reconnect(node.id, { ssh, panel_api_address: origin, panel_api_scheme: values.panelApiScheme });
       };
-      const started =
-        action === "reconnect"
-          ? await nodesApi.reconnect(node.id, payload)
-          : await nodesApi.updateAgent(node.id, payload);
+      const started = await startJob();
+      if (!started) return;
       if (generation !== generationRef.current) return;
       setPhase("running");
       setJobId(started.job_id);
@@ -274,7 +271,7 @@ export function MaintainNodeDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-users-modal="form" className={`${DIALOG_SHELL} ${shellStyles.dialog} ${userStyles.dialog}`}>
+      <DialogContent data-users-modal="form" className={`${DIALOG_SHELL} apd-neo-tokens ${shellStyles.dialog} ${userStyles.dialog}`}>
         <DialogHeader className={userStyles.dialogHeader}>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
@@ -299,17 +296,19 @@ export function MaintainNodeDialog({
                 <Input id="maintain-ssh-host" {...nodeDialogFieldErrorProps("maintain-ssh-host", form.formState.errors.sshHost?.message)} {...form.register("sshHost")} />
                 <NodeDialogFieldError id="maintain-ssh-host" message={form.formState.errors.sshHost?.message} />
               </div>
-              <div className="space-y-1.5 sm:col-span-2">
-                <PanelApiAddressFields
-                  scheme={form.watch("panelApiScheme")}
-                  onSchemeChange={(next) => form.setValue("panelApiScheme", next)}
-                  addressId="maintain-panel-api"
-                  addressRegister={form.register("panelApiAddress")}
-                  address={form.watch("panelApiAddress")?.trim() || panelHostRef.current}
-                  addressError={form.formState.errors.panelApiAddress?.message}
-                  t={t}
-                />
-              </div>
+              {isReconnect && (
+                <div className="space-y-1.5 sm:col-span-2">
+                  <PanelApiAddressFields
+                    scheme={form.watch("panelApiScheme")}
+                    onSchemeChange={(next) => form.setValue("panelApiScheme", next)}
+                    addressId="maintain-panel-api"
+                    addressRegister={form.register("panelApiAddress")}
+                    address={form.watch("panelApiAddress")?.trim() || panelHostRef.current}
+                    addressError={form.formState.errors.panelApiAddress?.message}
+                    t={t}
+                  />
+                </div>
+              )}
               <div className="space-y-1.5">
                 <Label htmlFor="maintain-ssh-port">{t("nodes.ssh.portShort")}</Label>
                 <Input id="maintain-ssh-port" type="number" {...nodeDialogFieldErrorProps("maintain-ssh-port", form.formState.errors.sshPort?.message)} {...form.register("sshPort")} />
@@ -373,12 +372,12 @@ export function MaintainNodeDialog({
         ) : (
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             <div className={userStyles.dialogBody}>
-              <div className="flex items-center gap-2 text-sm" role="status">
-              {phase === "running" && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
-              {phase === "success" && <CheckCircle2 className="h-4 w-4 text-success" />}
-              {phase === "cancelled" && <Ban className="h-4 w-4 text-muted-foreground" />}
-              {phase === "failed" && <XCircle className="h-4 w-4 text-destructive" />}
-              <span>
+              <div className="flex min-w-0 items-start gap-2 text-sm" role="status">
+              {phase === "running" && <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-muted-foreground" />}
+              {phase === "success" && <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />}
+              {phase === "cancelled" && <Ban className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />}
+              {phase === "failed" && <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />}
+              <span className="min-w-0 break-words">
                 {phase === "running" &&
                   (isReconnect ? t("nodes.maintain.reconnecting") : t("nodes.maintain.updating"))}
                 {phase === "success" &&
@@ -398,6 +397,7 @@ export function MaintainNodeDialog({
               <Button
                 type="button"
                 variant={phase === "running" ? "outline" : "default"}
+                data-panel-span={phase !== "running" ? "" : undefined}
                 onClick={() => onOpenChange(false)}
               >
                 {phase === "running" ? t("nodes.form.runInBackground") : t("nodes.form.close")}

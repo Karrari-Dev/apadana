@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 
+	"apadana.local/apadana/internal/domain/clientprofile"
 	"apadana.local/apadana/internal/domain/command"
 	"apadana.local/apadana/internal/panel/ovpnservice"
+	"apadana.local/apadana/internal/panel/protocolsettings"
 	"apadana.local/apadana/internal/protocols/openvpn"
 	"github.com/jackc/pgx/v5"
 )
@@ -26,6 +28,10 @@ func (OpenVPNExport) Format(s fmt.State, _ rune) {
 }
 
 func (s *Service) ExportOpenVPN(ctx context.Context, token [32]byte, userID, nodeID int64) (OpenVPNExport, error) {
+	return s.ExportOpenVPNTransport(ctx, token, userID, nodeID, "")
+}
+
+func (s *Service) ExportOpenVPNTransport(ctx context.Context, token [32]byte, userID, nodeID int64, requestedTransport string) (OpenVPNExport, error) {
 	if err := s.ready(ctx, token); err != nil {
 		return OpenVPNExport{}, err
 	}
@@ -36,7 +42,7 @@ func (s *Service) ExportOpenVPN(ctx context.Context, token [32]byte, userID, nod
 		return OpenVPNExport{}, ErrInvalid
 	}
 	if nodeID > 1 {
-		return s.exportStoredOpenVPN(ctx, token, userID, nodeID)
+		return s.exportStoredOpenVPN(ctx, token, userID, nodeID, requestedTransport)
 	}
 	var result OpenVPNExport
 	err := s.shortTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
@@ -91,16 +97,17 @@ func (s *Service) ExportOpenVPN(ctx context.Context, token [32]byte, userID, nod
 		if len(parts) != 3 || string(parts[0]) != account.Username || !credentialPassword(parts[1]) || len(parts[2]) != 0 {
 			return ErrStorage
 		}
-		result = OpenVPNExport{Username: account.Username, NodeID: nodeID, Filename: account.Username + ".ovpn", Content: string(config), Password: string(parts[1])}
+		result = OpenVPNExport{Username: account.Username, NodeID: nodeID, Filename: clientprofile.RenderOpenVPN(protocolsettings.ConfigName("openvpn"), account.Username, location.Name), Content: string(config), Password: string(parts[1])}
 		return ctx.Err()
 	})
 	if err != nil {
 		return OpenVPNExport{}, serviceError(ctx, err)
 	}
-	content, err := applyLocalOpenVPN(result.Content)
+	content, filename, err := applyLocalOpenVPNTransport(result.Content, result.Filename, requestedTransport)
 	if err != nil {
 		return OpenVPNExport{}, err
 	}
 	result.Content = content
+	result.Filename = filename
 	return result, nil
 }

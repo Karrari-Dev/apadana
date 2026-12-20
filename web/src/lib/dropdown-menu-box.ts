@@ -1,4 +1,3 @@
-
 export const DROPDOWN_MENU_CAP_PX = 280;
 export const DROPDOWN_MENU_MIN_PX = 120;
 export const DROPDOWN_MENU_GAP_PX = 4;
@@ -23,6 +22,7 @@ export type DropdownViewBox = {
 
 export type DropdownMenuLayout = {
   top: number;
+  bottom: number | null;
   left: number;
   minWidth: number;
   maxWidth: number;
@@ -66,7 +66,6 @@ export function triggerRectForFixed(
   };
 }
 
-
 export function dropdownMenuLayout(
   trigger: DropdownTriggerBox,
   view: DropdownViewBox,
@@ -89,5 +88,8 @@ export function dropdownMenuLayout(
   const top = openUp
     ? Math.max(view.top + DROPDOWN_MENU_EDGE_PAD_PX, trigger.top - DROPDOWN_MENU_GAP_PX - maxHeight)
     : trigger.bottom + DROPDOWN_MENU_GAP_PX;
-  return { top, left, minWidth, maxWidth, maxHeight, openUp };
+  const bottom = openUp
+    ? Math.max(DROPDOWN_MENU_EDGE_PAD_PX, viewBottom - trigger.top + DROPDOWN_MENU_GAP_PX)
+    : null;
+  return { top, bottom, left, minWidth, maxWidth, maxHeight, openUp };
 }

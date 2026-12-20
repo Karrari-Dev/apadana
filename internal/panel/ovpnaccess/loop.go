@@ -33,7 +33,7 @@ var errAccounts = errors.New("openvpn account query failed")
 const accountSQL = `
 SELECT u.resource_id::text,
        CASE WHEN (u.policy->>'volume_bytes') ~ '^[0-9]{1,18}$' THEN u.policy->>'volume_bytes' ELSE '' END,
-       CASE WHEN (u.policy->>'speed_kbps') ~ '^[0-9]{1,9}$' THEN u.policy->>'speed_kbps' ELSE '' END,
+       CASE WHEN u.tiered_speed_applied_kbps IS NOT NULL AND u.tiered_speed_applied_kbps > 0 THEN u.tiered_speed_applied_kbps::text WHEN (u.policy->>'speed_kbps') ~ '^[0-9]{1,9}$' THEN u.policy->>'speed_kbps' ELSE '' END,
        COALESCE(u.policy->>'expiry_type', ''),
        CASE WHEN (u.policy->>'expiry_days') ~ '^[0-9]{1,4}$' THEN u.policy->>'expiry_days' ELSE '' END,
        COALESCE(u.policy->>'expiry_at', ''),

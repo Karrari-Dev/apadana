@@ -14,6 +14,11 @@ func configuredTransport(r *http.Request, origin string) bool {
 	if !valid || r == nil {
 		return false
 	}
+	if lp := localPort(r); lp > 0 {
+		if _, port, err := net.SplitHostPort(r.Host); err == nil && port != "" && port != strconv.Itoa(lp) {
+			return false
+		}
+	}
 	if sslAccess != nil {
 		switch sslAccess(r.Host) {
 		case "panel-tls", "subscription-tls":
@@ -121,9 +126,14 @@ func subscriptionRoute(path, prefix string) bool {
 
 func subscriptionDoor(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r != nil && strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/v1/sub" && !strings.HasPrefix(r.URL.Path, "/api/v1/sub/") {
-			jsonFailure(w, http.StatusNotFound, "not found")
-			return
+		if r != nil && strings.HasPrefix(r.URL.Path, "/api/") {
+			allowed := r.URL.Path == "/api/v1/sub" ||
+				strings.HasPrefix(r.URL.Path, "/api/v1/sub/") ||
+				(r.Method == http.MethodGet && r.URL.Path == "/api/v1/settings/panel/subscription/public")
+			if !allowed {
+				jsonFailure(w, http.StatusNotFound, "not found")
+				return
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -177,7 +187,7 @@ func panelLoginOrigin(origin string, access func(string) string, extra func(stri
 		if parsed.Scheme == "http" && (mode == "reseller-http" || mode == "reseller-subscription-http") {
 			return true
 		}
-		if mode == "" && extra != nil && extra(parsed.Host) {
+		if mode == "" && parsed.Scheme == "http" && extra != nil && extra(parsed.Host) {
 			return true
 		}
 		return AcceptPanelOrigin(origin, value)

@@ -78,9 +78,22 @@ func (h *openVPNExportHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	query, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil || len(query) != 1 || len(query["node_id"]) != 1 {
+	if err != nil || len(query["node_id"]) != 1 || len(query) > 2 {
 		writeError(w, 400, "invalid node selector")
 		return
+	}
+	requestedTransport := ""
+	if len(query) == 2 {
+		tVals, ok := query["transport"]
+		if !ok || len(tVals) != 1 {
+			writeError(w, 400, "invalid transport selector")
+			return
+		}
+		requestedTransport = strings.ToLower(strings.TrimSpace(tVals[0]))
+		if requestedTransport != "udp" && requestedTransport != "tcp" {
+			writeError(w, 400, "invalid transport selector")
+			return
+		}
 	}
 	nodeID, valid := exportPublicID(query["node_id"][0])
 	if !valid {
@@ -114,7 +127,7 @@ func (h *openVPNExportHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		writeError(w, 503, "configuration export unavailable")
 		return
 	}
-	result, err := h.service.ExportOpenVPN(ctx, proof.hash, userID, nodeID)
+	result, err := h.service.ExportOpenVPNTransport(ctx, proof.hash, userID, nodeID, requestedTransport)
 	if err != nil {
 		writeWireGuardExportFailure(w, err)
 		return

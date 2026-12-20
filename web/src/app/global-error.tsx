@@ -11,6 +11,7 @@ import {
 import { knownAdminLoginPath } from "@/lib/panel-path";
 import { isCustomerSubscriptionPath } from "@/lib/subscription-path";
 import { isSubscriptionUiMode } from "@/lib/ui-mode";
+import shellStyles from "@/components/layout/panel-shell.module.css";
 import "./globals.css";
 
 const IS_SUB_UI = process.env.APADANA_UI_MODE === "subscription";
@@ -40,24 +41,24 @@ export default function GlobalError({
 
   return (
     <html lang={locale} dir={dir}>
-      <body className="m-0 grid app-fill-h place-items-center p-6 font-sans text-foreground">
-        <div className="enterprise-card max-w-md px-8 py-10 text-center">
-          {sub ? null : <p className="text-[0.75rem] font-bold tracking-[0.12em] text-dim">APADANA</p>}
-          <h1 className="mt-3 text-xl font-semibold">{t(locale, "errors.crashTitle")}</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
+      <body className={`apd-neo-tokens ${shellStyles.root} m-0 grid app-fill-h place-items-center p-6 text-foreground`}>
+        <div className={`enterprise-card ${shellStyles.dialog} w-full max-w-md px-8 py-10 text-center`}>
+          {sub ? null : <p className="text-xs font-semibold tracking-[0.14em] text-muted-foreground">APADANA</p>}
+          <h1 className="mt-3 text-xl font-semibold text-foreground">{t(locale, "errors.crashTitle")}</h1>
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
             {sub ? t(locale, "errors.crashSub") : t(locale, "errors.crashPanel")}
           </p>
           {error?.digest ? (
-            <p className="mt-3 text-xs text-dim" dir="ltr">
+            <p className="mt-3 font-mono text-xs text-muted-foreground" dir="ltr">
               {error.digest}
             </p>
           ) : null}
-          <div className="mt-6 flex justify-center gap-3">
-            <button type="button" className="btn-liquid-primary rounded-[10px] px-4 py-2 text-sm font-semibold" onClick={() => reset()}>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <button type="button" className="btn-liquid-primary inline-flex min-h-10 items-center justify-center rounded-[12px] px-5 py-2 text-sm font-semibold" onClick={() => reset()}>
               {t(locale, "common.tryAgain")}
             </button>
             {sub || !loginHref ? null : (
-              <a href={loginHref} className="btn-liquid-outline rounded-[10px] px-4 py-2 text-sm font-semibold">
+              <a href={loginHref} className="btn-liquid-outline inline-flex min-h-10 items-center justify-center rounded-[12px] px-5 py-2 text-sm font-semibold">
                 {t(locale, "auth.signIn")}
               </a>
             )}

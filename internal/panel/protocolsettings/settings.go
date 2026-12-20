@@ -16,10 +16,12 @@ import (
 
 const (
 	openVPNPort    = 41194
+	openVPNTCPPort = 41195
 	wireGuardPort  = 51820
 	anyConnectPort = 41143
 	maxConfigBytes = 512000
 	openVPNPath    = "/var/lib/apadana/openvpn/server.conf"
+	openVPNTCPPath = "/var/lib/apadana/openvpn/server-tcp.conf"
 	wireGuardPath  = "/var/lib/apadana/wireguard/wg0.conf"
 	anyConnectPath = "/var/lib/apadana/ocserv/ocserv.conf"
 	l2tpPath       = "/var/lib/apadana/l2tp/xl2tpd.conf"
@@ -49,11 +51,13 @@ func fixed(detail string) error   { return Error{Kind: ErrFixed, Detail: detail}
 func missing(detail string) error { return Error{Kind: ErrMissing, Detail: detail} }
 
 type Quick struct {
-	Port      *int    `json:"port"`
-	PortUDP   *int    `json:"port_udp"`
-	Transport *string `json:"transport"`
-	IPsecPSK  *string `json:"ipsec_psk"`
-	Restart   bool    `json:"restart"`
+	Port       *int    `json:"port"`
+	PortTCP    *int    `json:"port_tcp"`
+	PortUDP    *int    `json:"port_udp"`
+	Transport  *string `json:"transport"`
+	IPsecPSK   *string `json:"ipsec_psk"`
+	ConfigName *string `json:"config_name"`
+	Restart    bool    `json:"restart"`
 }
 
 type ConfigText struct {
@@ -70,7 +74,9 @@ type View struct {
 	ConfigPath             string   `json:"config_path"`
 	ConfigContent          string   `json:"config_content"`
 	Port                   *int     `json:"port"`
+	PortTCP                *int     `json:"port_tcp"`
 	AppliedPort            *int     `json:"applied_port"`
+	AppliedPortTCP         *int     `json:"applied_port_tcp"`
 	AppliedPortUDP         *int     `json:"applied_port_udp"`
 	AppliedTransport       *string  `json:"applied_transport"`
 	PortUDP                *int     `json:"port_udp"`
@@ -83,6 +89,8 @@ type View struct {
 	IPsecPSKConfigured     bool     `json:"ipsec_psk_configured"`
 	CanEditIPsecPSK        bool     `json:"can_edit_ipsec_psk"`
 	IPsecPSK               *string  `json:"ipsec_psk"`
+	ConfigName             string   `json:"config_name"`
+	CanEditConfigName      bool     `json:"can_edit_config_name"`
 }
 
 type Result struct {
@@ -98,6 +106,7 @@ type Result struct {
 
 type Change struct {
 	OpenVPN       *int
+	OpenVPNTCP    *int
 	Transport     string
 	WireGuard     *int
 	AnyConnect    *int
@@ -105,13 +114,14 @@ type Change struct {
 }
 
 func (c Change) Any() bool {
-	return c.OpenVPN != nil || c.Transport != "" || c.WireGuard != nil || c.AnyConnect != nil || c.AnyConnectUDP != nil
+	return c.OpenVPN != nil || c.OpenVPNTCP != nil || c.Transport != "" || c.WireGuard != nil || c.AnyConnect != nil || c.AnyConnectUDP != nil
 }
 
 type Endpoint struct {
 	Status            string
 	Protocols         []string
 	OpenVPNPort       int
+	OpenVPNTCPPort    int
 	OpenVPNTransport  string
 	WireGuardPort     int
 	AnyConnectPort    int
@@ -151,22 +161,33 @@ func PanelQuick(id string, q Quick) (Result, error) {
 		return Result{}, err
 	}
 	changed := false
+	nameChanged := false
 	queued := false
 	var progress *PSKProgress
 	var rotationErr error
 	switch id {
 	case "openvpn":
-		if q.Port == nil && q.Transport == nil {
-			return Result{}, invalid("port or transport is required for OpenVPN")
+		if q.Port == nil && q.PortTCP == nil && q.Transport == nil && q.ConfigName == nil {
+			return Result{}, invalid("port, port_tcp, transport, or config_name is required for OpenVPN")
 		}
-		heard, heardTransport := openVPNPort, "udp"
+		if q.ConfigName != nil {
+			wrote, nameErr := SetConfigName("openvpn", *q.ConfigName)
+			if nameErr != nil {
+				return Result{}, nameErr
+			}
+			nameChanged = wrote
+		}
+		heard, heardTCP, heardTransport := openVPNPort, 0, "udp"
 		if view.Port != nil {
 			heard = *view.Port
 		}
-		if view.Transport != nil && (*view.Transport == "udp" || *view.Transport == "tcp") {
+		if view.PortTCP != nil {
+			heardTCP = *view.PortTCP
+		}
+		if view.Transport != nil && (*view.Transport == "udp" || *view.Transport == "tcp" || *view.Transport == "both") {
 			heardTransport = *view.Transport
 		}
-		port, transport := heard, heardTransport
+		port, tcpPort, transport := heard, heardTCP, heardTransport
 		if q.Port != nil {
 			if err = checkPort(*q.Port); err != nil {
 				return Result{}, err
@@ -179,14 +200,43 @@ func PanelQuick(id string, q Quick) (Result, error) {
 				return Result{}, err
 			}
 		}
-		if port != heard || transport != heardTransport {
-			if err = rewriteOpenVPN(port, transport); err != nil && !errors.Is(err, errQueued) {
+		if q.PortTCP != nil {
+			if err = checkPort(*q.PortTCP); err != nil {
+				return Result{}, err
+			}
+			tcpPort = *q.PortTCP
+		}
+		if transport == "both" {
+			if tcpPort < 1 {
+				tcpPort = openVPNTCPPort
+			}
+			if err = checkPort(tcpPort); err != nil {
+				return Result{}, err
+			}
+			if tcpPort == 2099 {
+				return Result{}, invalid("port 2099 is reserved")
+			}
+			if acView, acErr := PanelOne("anyconnect", true); acErr == nil && acView.Port != nil && *acView.Port == tcpPort {
+				return Result{}, invalid("port " + strconv.Itoa(tcpPort) + " is already used by Cisco AnyConnect")
+			}
+		} else {
+			tcpPort = 0
+		}
+		if port != heard || transport != heardTransport || (transport == "both" && tcpPort != heardTCP) {
+			if err = rewriteOpenVPN(port, tcpPort, transport); err != nil && !errors.Is(err, errQueued) {
 				return Result{}, err
 			}
 			queued = errors.Is(err, errQueued)
 			changed = true
 		}
 	case "wireguard":
+		if q.ConfigName != nil {
+			wrote, nameErr := SetConfigName("wireguard", *q.ConfigName)
+			if nameErr != nil {
+				return Result{}, nameErr
+			}
+			nameChanged = wrote
+		}
 		if q.Port != nil {
 			if err = checkPort(*q.Port); err != nil {
 				return Result{}, err
@@ -247,11 +297,19 @@ func PanelQuick(id string, q Quick) (Result, error) {
 			progress, rotationErr = PublishSharedKey(*q.IPsecPSK)
 		}
 	}
-	if changed {
+	if changed || nameChanged {
 		view, err = PanelOne(id, false)
 		if err != nil {
 			return Result{}, err
 		}
+	}
+	nameOnly := !changed && q.ConfigName != nil
+	if nameOnly {
+		result := done(view, false, false, false)
+		if nameChanged {
+			result.Message = "Config filename saved"
+		}
+		return result, nil
 	}
 	result := done(view, q.Restart, changed, false)
 	if queued {
@@ -276,8 +334,10 @@ func PanelSave(id string, body ConfigText) (Result, error) {
 		return Result{}, err
 	}
 	changed := false
-	if !sameText(body.Content, view.ConfigContent) || !sameSecondary(body.Secondary, view.SecondaryConfigContent) {
-		if err = writeConfig(id, body); err != nil {
+	primaryChanged := !sameText(body.Content, view.ConfigContent)
+	secondaryChanged := !sameSecondary(body.Secondary, view.SecondaryConfigContent)
+	if primaryChanged || secondaryChanged {
+		if err = writeConfig(id, body, primaryChanged, secondaryChanged); err != nil {
 			return Result{}, err
 		}
 		view, err = PanelOne(id, false)
@@ -542,8 +602,19 @@ func NodeQuick(ep Endpoint, id string, q Quick) (Result, Change, error) {
 	var change Change
 	switch id {
 	case "openvpn":
-		if q.Port == nil && q.Transport == nil {
-			return Result{}, Change{}, invalid("port or transport is required for OpenVPN")
+		if q.Port == nil && q.PortTCP == nil && q.Transport == nil {
+			return Result{}, Change{}, invalid("port, port_tcp, or transport is required for OpenVPN")
+		}
+		nextTransport := ep.transport()
+		if q.Transport != nil {
+			transport, err := checkTransport(*q.Transport)
+			if err != nil {
+				return Result{}, Change{}, err
+			}
+			nextTransport = transport
+			if transport != ep.transport() {
+				change.Transport = transport
+			}
 		}
 		if q.Port != nil {
 			if err := checkPort(*q.Port); err != nil {
@@ -556,13 +627,26 @@ func NodeQuick(ep Endpoint, id string, q Quick) (Result, Change, error) {
 				change.OpenVPN = q.Port
 			}
 		}
-		if q.Transport != nil {
-			transport, err := checkTransport(*q.Transport)
-			if err != nil {
+		if nextTransport == "both" {
+			tcpPort := ep.openVPNTCP()
+			if q.PortTCP != nil {
+				tcpPort = *q.PortTCP
+			}
+			if err := checkPort(tcpPort); err != nil {
 				return Result{}, Change{}, err
 			}
-			if transport != ep.transport() {
-				change.Transport = transport
+			if tcpPort == 2099 {
+				return Result{}, Change{}, invalid("port 2099 is reserved")
+			}
+			if err := ep.free(id, tcpPort); err != nil {
+				return Result{}, Change{}, err
+			}
+			if tcpPort != ep.OpenVPNTCPPort {
+				change.OpenVPNTCP = pint(tcpPort)
+			}
+		} else if q.PortTCP != nil {
+			if err := checkPort(*q.PortTCP); err != nil {
+				return Result{}, Change{}, err
 			}
 		}
 	case "wireguard":
@@ -663,12 +747,16 @@ func panelView(id string, statusOnly bool, key string, have bool) View {
 		view.AppliedTransport = pstr("udp")
 		view.CanEditPort = true
 		view.CanEditTransport = true
+		view.ConfigName = ConfigName("openvpn")
+		view.CanEditConfigName = true
 	case "wireguard":
 		view.ConfigPath = wireGuardPath
 		view.ConfigContent = wireGuardText(wireGuardPort)
 		view.Port = pint(wireGuardPort)
 		view.AppliedPort = pint(wireGuardPort)
 		view.CanEditPort = true
+		view.ConfigName = ConfigName("wireguard")
+		view.CanEditConfigName = true
 	case "anyconnect":
 		view.ConfigPath = anyConnectPath
 		view.ConfigContent = anyConnectText(anyConnectPort, anyConnectPort)
@@ -728,6 +816,15 @@ func nodeView(ep Endpoint, id string, statusOnly bool) View {
 		view.AppliedTransport = pstr(transport)
 		view.CanEditPort = true
 		view.CanEditTransport = true
+		if transport == "both" {
+			tcpPort := ep.openVPNTCP()
+			secPath := nodeOpenVPNTCPPath
+			secText := nodeOpenVPNTCPText(tcpPort)
+			view.PortTCP = pint(tcpPort)
+			view.AppliedPortTCP = pint(tcpPort)
+			view.SecondaryConfigPath = &secPath
+			view.SecondaryConfigContent = &secText
+		}
 	case "wireguard":
 		port := ep.wireGuard()
 		view.ConfigPath = nodeWireGuardPath
@@ -857,7 +954,8 @@ func (ep Endpoint) state(installed bool) string {
 	}
 }
 
-func (ep Endpoint) openVPN() int { return orPort(ep.OpenVPNPort, openVPNPort) }
+func (ep Endpoint) openVPN() int    { return orPort(ep.OpenVPNPort, openVPNPort) }
+func (ep Endpoint) openVPNTCP() int { return orPort(ep.OpenVPNTCPPort, openVPNTCPPort) }
 func (ep Endpoint) wireGuard() int {
 	return orPort(ep.WireGuardPort, wireGuardPort)
 }
@@ -865,8 +963,8 @@ func (ep Endpoint) anyConnect() (int, int) {
 	return orPort(ep.AnyConnectPort, anyConnectPort), orPort(ep.AnyConnectUDPPort, anyConnectPort)
 }
 func (ep Endpoint) transport() string {
-	if ep.OpenVPNTransport == "tcp" {
-		return "tcp"
+	if ep.OpenVPNTransport == "tcp" || ep.OpenVPNTransport == "both" {
+		return ep.OpenVPNTransport
 	}
 	return "udp"
 }
@@ -875,8 +973,14 @@ func (ep Endpoint) apply(change Change) Endpoint {
 	if change.OpenVPN != nil {
 		ep.OpenVPNPort = *change.OpenVPN
 	}
+	if change.OpenVPNTCP != nil {
+		ep.OpenVPNTCPPort = *change.OpenVPNTCP
+	}
 	if change.Transport != "" {
 		ep.OpenVPNTransport = change.Transport
+		if change.Transport != "both" {
+			ep.OpenVPNTCPPort = 0
+		}
 	}
 	if change.WireGuard != nil {
 		ep.WireGuardPort = *change.WireGuard
@@ -894,6 +998,9 @@ func (ep Endpoint) free(protocol string, ports ...int) error {
 	used := map[int]bool{}
 	if protocol != "openvpn" && ep.has("openvpn") {
 		used[ep.openVPN()] = true
+		if ep.transport() == "both" {
+			used[ep.openVPNTCP()] = true
+		}
 	}
 	if protocol != "wireguard" && ep.has("wireguard") {
 		used[ep.wireGuard()] = true
@@ -961,8 +1068,8 @@ func checkPort(port int) error {
 
 func checkTransport(value string) (string, error) {
 	value = strings.ToLower(strings.TrimSpace(value))
-	if value != "udp" && value != "tcp" {
-		return "", invalid("PROTOCOL must be udp or tcp")
+	if value != "udp" && value != "tcp" && value != "both" {
+		return "", invalid("PROTOCOL must be udp, tcp, or both")
 	}
 	return value, nil
 }
@@ -1037,6 +1144,7 @@ func sameSecondary(got, want *string) bool {
 const (
 	nodeOpenVPNPath    = "/var/lib/apadana/node/openvpn/server.conf"
 	nodeWireGuardPath  = "/var/lib/apadana/node/wireguard.conf"
+	nodeOpenVPNTCPPath = "/var/lib/apadana/node/openvpn/server-tcp.conf"
 	nodeAnyConnectPath = "/var/lib/apadana/node/ocserv/ocserv.conf"
 	nodeL2TPPath       = "/var/lib/apadana/node/l2tp/xl2tpd.conf"
 	nodeL2TPSecretPath = "/var/lib/apadana/node/l2tp/ipsec.secret"
@@ -1048,6 +1156,10 @@ func nodeOpenVPNText(port int, transport string) string {
 		proto = "tcp"
 	}
 	return "local 0.0.0.0\nport " + strconv.Itoa(port) + "\nproto " + proto + "\ndev apnodeov0\n"
+}
+
+func nodeOpenVPNTCPText(port int) string {
+	return "local 0.0.0.0\nport " + strconv.Itoa(port) + "\nproto tcp\ndev apnodeov1\n"
 }
 
 func nodeAnyConnectText(tcp, udp int) string {
@@ -1336,7 +1448,31 @@ func heardText(id, text string) bool {
 }
 
 func overlaySecondary(view *View, id string) {
-	if view == nil || id != "l2tp" {
+	if view == nil {
+		return
+	}
+	if id == "openvpn" {
+		text, err := pullFile(id, "secondary\n")
+		if err != nil || text == "" || len(text) > maxConfigBytes || !utf8.ValidString(text) || strings.HasPrefix(text, "\x1e") || !strings.Contains(text, "dev apovpn1") {
+			localPath := filepath.Join(listenerDir, "openvpn", openvpn.TCPServerConfigFile)
+			body, readErr := os.ReadFile(localPath)
+			if readErr != nil || len(body) == 0 || len(body) > maxConfigBytes || !utf8.Valid(body) || !strings.Contains(string(body), "dev apovpn1") {
+				return
+			}
+			text = string(body)
+		}
+		path := openVPNTCPPath
+		view.SecondaryConfigPath = &path
+		view.SecondaryConfigContent = &text
+		view.Transport = pstr("both")
+		view.AppliedTransport = pstr("both")
+		if tcpPort, ok := firstInt(text, "port "); ok {
+			view.PortTCP = pint(tcpPort)
+			view.AppliedPortTCP = pint(tcpPort)
+		}
+		return
+	}
+	if id != "l2tp" {
 		return
 	}
 	text, err := pullFile(id, "secondary\n")
@@ -1436,11 +1572,15 @@ func queueListen(name string, fields map[string]any) error {
 	return nil
 }
 
-func rewriteOpenVPN(port int, transport string) error {
+func rewriteOpenVPN(port, tcpPort int, transport string) error {
 	path := listenerFile("openvpn")
 	text, err := readListener(path, "dev apovpn0\n")
 	if err != nil {
-		return queueListen("openvpn", map[string]any{"port": port, "transport": transport})
+		fields := map[string]any{"port": port, "transport": transport}
+		if transport == "both" && tcpPort > 0 {
+			fields["udp"] = tcpPort
+		}
+		return queueListen("openvpn", fields)
 	}
 	proto := "udp"
 	if transport == "tcp" {
@@ -1449,7 +1589,28 @@ func rewriteOpenVPN(port int, transport string) error {
 	text = replacePrefixed(text, "port ", "port "+strconv.Itoa(port))
 	text = openvpn.SetTransport(text, proto)
 	if err = writeListener(path, text); err != nil {
-		return queueListen("openvpn", map[string]any{"port": port, "transport": transport})
+		fields := map[string]any{"port": port, "transport": transport}
+		if transport == "both" && tcpPort > 0 {
+			fields["udp"] = tcpPort
+		}
+		return queueListen("openvpn", fields)
+	}
+	tcpPath := filepath.Join(listenerDir, "openvpn", openvpn.TCPServerConfigFile)
+	if transport == "both" {
+		if tcpPort < 1 {
+			tcpPort = openVPNTCPPort
+		}
+		var tcpText string
+		if existing, readErr := readListener(tcpPath, "dev apovpn1\n"); readErr == nil {
+			tcpText = openvpn.SetTransport(replacePrefixed(existing, "port ", "port "+strconv.Itoa(tcpPort)), "tcp")
+		} else {
+			tcpText = openvpn.DisplayTCPConfig(tcpPort)
+		}
+		if writeErr := writeListener(tcpPath, tcpText); writeErr != nil {
+			return queueListen("openvpn", map[string]any{"port": port, "udp": tcpPort, "transport": "both"})
+		}
+	} else {
+		_ = os.Remove(tcpPath)
 	}
 	return nil
 }
@@ -1499,7 +1660,7 @@ func writeSharedKey(key *string) (bool, error) {
 
 var AfterSharedKey func(key, rotationID string)
 
-func writeConfig(id string, body ConfigText) error {
+func writeConfig(id string, body ConfigText, primaryChanged, secondaryChanged bool) error {
 	marker := map[string]string{
 		"openvpn": "dev apovpn0\n", "wireguard": "[Interface]", "anyconnect": "tcp-port = ", "l2tp": "port = 1701",
 	}[id]
@@ -1508,6 +1669,21 @@ func writeConfig(id string, body ConfigText) error {
 	}
 	if Exchange == nil {
 		return fixed("installed protocol listeners stay on their current ports")
+	}
+	if id == "openvpn" && secondaryChanged && body.Secondary != nil && strings.TrimSpace(*body.Secondary) != "" {
+		if !strings.Contains(*body.Secondary, "dev apovpn1\n") {
+			return fixed("installed protocol configuration stays with the local node")
+		}
+		if _, secErr := Exchange(id, 0, 0, "", "secondary-write\n"+*body.Secondary); secErr != nil {
+			reason := listenerReason(secErr)
+			if reason == "port is already in use" {
+				return fixed(reason)
+			}
+			return fixed("installed protocol listeners stay on their current ports: " + reason)
+		}
+		if !primaryChanged {
+			return nil
+		}
 	}
 	text, err := Exchange(id, 0, 0, "", body.Content)
 	if err != nil {

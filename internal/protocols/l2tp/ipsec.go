@@ -18,7 +18,7 @@ func HostPSKAccepted(plain []byte) bool {
 }
 
 func IPsecConfig() []byte {
-	return []byte("config setup\n\tuniqueids=never\n\nconn apadana-l2tp\n\tauto=add\n\tkeyexchange=ikev1\n\tauthby=secret\n\ttype=transport\n\tleft=%any\n\tleftprotoport=17/1701\n\tright=%any\n\trightprotoport=17/%any\n\tike=aes256-sha256-modp2048,aes128-sha1-modp2048,aes256-sha1-modp1024!\n\tesp=aes256-sha256,aes128-sha1!\n\tforceencaps=yes\n\trekey=no\n\tdpddelay=30s\n\tdpdtimeout=120s\n\tdpdaction=clear\n")
+	return []byte("config setup\n\tuniqueids=never\n\nconn %default\n\tikelifetime=8h\n\tkeylife=1h\n\trekey=no\n\tkeyingtries=3\n\tkeyexchange=ikev1\n\tauthby=secret\n\tdpddelay=30s\n\tdpdtimeout=120s\n\tdpdaction=clear\n\nconn L2TP-PSK-NAT\n\trightsubnet=vhost:%priv\n\talso=L2TP-PSK-noNAT\n\nconn L2TP-PSK-noNAT\n\tauthby=secret\n\tpfs=no\n\tauto=add\n\tkeyingtries=3\n\trekey=no\n\tikelifetime=8h\n\tkeylife=1h\n\ttype=transport\n\tleft=%any\n\tleftprotoport=17/1701\n\tright=%any\n\trightprotoport=17/%any\n\tforceencaps=yes\n\tike=aes256-sha256-modp2048,aes256-sha1-modp2048,aes128-sha1-modp2048,aes256-sha1-modp1024,3des-sha1-modp2048,3des-sha1-modp1024!\n\tesp=aes256-sha256,aes256-sha1,aes128-sha1,3des-sha1!\n")
 }
 
 func IPsecDaemonConfig() []byte {

@@ -8,11 +8,32 @@ import (
 )
 
 func readOpenVPNStatus() ([]byte, error) {
-	body, err := os.ReadFile(filepath.Join(stateDir, "openvpn", "status.log"))
-	if err != nil {
+	dir := filepath.Join(stateDir, "openvpn")
+	goneDir := filepath.Join(dir, "gone")
+	now := time.Now()
+	body, err := os.ReadFile(filepath.Join(dir, "status.log"))
+	tcpBody, tcpErr := os.ReadFile(filepath.Join(dir, "status-tcp.log"))
+	if err != nil && tcpErr != nil {
 		return nil, err
 	}
-	return []byte(dropGoneOpenVPN(string(body), filepath.Join(stateDir, "openvpn", "gone"), time.Now())), nil
+	var merged strings.Builder
+	if err == nil {
+		merged.WriteString(dropGoneOpenVPN(string(body), goneDir, now))
+	}
+	if tcpErr == nil {
+		cleaned := dropGoneOpenVPN(string(tcpBody), goneDir, now)
+		if merged.Len() == 0 {
+			merged.WriteString(cleaned)
+		} else {
+			for _, line := range strings.Split(cleaned, "\n") {
+				if strings.HasPrefix(strings.TrimSpace(line), "CLIENT_LIST,") {
+					merged.WriteByte('\n')
+					merged.WriteString(line)
+				}
+			}
+		}
+	}
+	return []byte(merged.String()), nil
 }
 
 func dropGoneOpenVPN(body, dir string, now time.Time) string {

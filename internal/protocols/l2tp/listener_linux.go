@@ -69,13 +69,15 @@ func listenerEntries(entries []os.DirEntry) bool {
 	return false
 }
 
-func alignProduct(dir string) error {
+func syncProductConfigs(dir string) error {
 	confPath := filepath.Join(dir, "xl2tpd.conf")
 	optPath := filepath.Join(dir, "options.xl2tpd")
 	conf, confErr := os.ReadFile(confPath)
 	if confErr == nil {
 		if !ConfigAccepted(conf) {
-			return ErrInvalid
+			if err := writeExact(confPath, ProductConfig()); err != nil {
+				return err
+			}
 		}
 	} else if !os.IsNotExist(confErr) {
 		return ErrDaemon
@@ -92,7 +94,9 @@ func alignProduct(dir string) error {
 	switch {
 	case optErr == nil:
 		if !bytes.Equal(options, ProductPPPOptions()) {
-			return ErrInvalid
+			if err := writeExact(optPath, ProductPPPOptions()); err != nil {
+				return err
+			}
 		}
 	case os.IsNotExist(optErr):
 		if err := writeExact(optPath, ProductPPPOptions()); err != nil {
@@ -100,6 +104,13 @@ func alignProduct(dir string) error {
 		}
 	default:
 		return ErrDaemon
+	}
+	return nil
+}
+
+func alignProduct(dir string) error {
+	if err := syncProductConfigs(dir); err != nil {
+		return err
 	}
 	if err := writeExact(filepath.Join(dir, "session-up"), sessionUpScript()); err != nil {
 		return err

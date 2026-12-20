@@ -208,6 +208,23 @@ func TestSubscriptionDoorKeepsAdminAPIsOff(t *testing.T) {
 	if got.Code != http.StatusNoContent {
 		t.Fatal(got.Code)
 	}
+	pubSub := httptest.NewRequest(http.MethodGet, "/api/v1/settings/panel/subscription/public", nil)
+	got = httptest.NewRecorder()
+	door.ServeHTTP(got, pubSub)
+	if got.Code != http.StatusNoContent {
+		t.Fatal(got.Code)
+	}
+	for _, blocked := range []*http.Request{
+		httptest.NewRequest(http.MethodPost, "/api/v1/settings/panel/subscription/public", nil),
+		httptest.NewRequest(http.MethodGet, "/api/v1/settings/panel/public", nil),
+		httptest.NewRequest(http.MethodGet, "/api/v1/settings/panel/subscription", nil),
+	} {
+		got = httptest.NewRecorder()
+		door.ServeHTTP(got, blocked)
+		if got.Code != http.StatusNotFound {
+			t.Fatalf("%s %s: %d", blocked.Method, blocked.URL.Path, got.Code)
+		}
+	}
 }
 
 func TestPanelLoginOriginFollowsTheOpenPort(t *testing.T) {

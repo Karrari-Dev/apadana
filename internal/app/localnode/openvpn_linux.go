@@ -44,6 +44,9 @@ func superviseOpenVPN(ctx context.Context, journal string) {
 	if err := openvpn.UpgradeManagedSessionTimers(filepath.Join(dir, "server.conf"), nil); err != nil {
 		log.Printf("openvpn session timer upgrade failed: %v", err)
 	}
+	if openvpn.HasTCPConfig(dir) {
+		_ = openvpn.UpgradeManagedSessionTimers(filepath.Join(dir, openvpn.TCPServerConfigFile), nil)
+	}
 	bin, err := exec.LookPath("openvpn")
 	if err != nil {
 		return
@@ -97,6 +100,16 @@ func superviseOpenVPN(ctx context.Context, journal string) {
 			log.Printf("openvpn exited; restarting")
 		case <-retry:
 			_ = start()
+		case done := <-syncOpenVPNSecondary:
+			var syncErr error
+			if service != nil {
+				syncErr = service.SyncSecondary()
+			} else {
+				syncErr = start()
+			}
+			if done != nil {
+				done <- syncErr
+			}
 		case done := <-restartOpenVPN:
 			stopTimer(timer)
 			if service != nil {
@@ -128,6 +141,11 @@ func shapeFreshOpenVPN(ctx context.Context) {
 }
 
 var restartOpenVPN = make(chan chan error)
+var syncOpenVPNSecondary = make(chan chan error)
+
+func signalOpenVPNSecondarySync() error {
+	return signalRestart(syncOpenVPNSecondary, false, 15*time.Second)
+}
 
 func signalOpenVPNRestart() error {
 	return signalRestart(restartOpenVPN, false, 8*time.Second)

@@ -32,6 +32,10 @@ function formatPortLine(node: Node, id: NodeProtocolId): { text: string; usesPan
     case "openvpn": {
       if (node.openvpn_port == null) return { text: "", usesPanelDefault: true };
       const transport = (node.openvpn_transport ?? "udp").toLowerCase();
+      if (transport === "both") {
+        const tcp = node.openvpn_tcp_port ?? 1195;
+        return { text: `${node.openvpn_port}/udp · ${tcp}/tcp`, usesPanelDefault: false };
+      }
       return { text: `${node.openvpn_port}/${transport}`, usesPanelDefault: false };
     }
     case "wireguard": {

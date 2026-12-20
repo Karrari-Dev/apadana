@@ -25,18 +25,7 @@ func overflowSeats(mode string, room int, seats []seat) []seat {
 		}
 		return ordered[i].ID < ordered[j].ID
 	})
-	extra := ordered[room:]
-	if mode != "soft" {
-		return extra
-	}
-	var out []seat
-	for _, item := range extra {
-		if item.Protocol == "l2tp" || item.Protocol == "l2tp_ipsec" {
-			continue
-		}
-		out = append(out, item)
-	}
-	return out
+	return ordered[room:]
 }
 
 func seatOrder(item seat) int64 {

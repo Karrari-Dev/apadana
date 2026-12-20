@@ -5,19 +5,20 @@ import (
 	"strings"
 
 	"apadana.local/apadana/internal/domain/clientprofile"
+	"apadana.local/apadana/internal/panel/protocolsettings"
 	"github.com/jackc/pgx/v5"
 )
 
 type storedConfig struct {
-	username, filename, content, secret, extra, address, openvpnTransport string
-	openvpnPort, wireguardPort, anyconnectPort                            int
+	username, filename, content, secret, extra, address, nodeName, openvpnTransport string
+	openvpnPort, openvpnTCPPort, wireguardPort, anyconnectPort                      int
 }
 
-const storedConfigSelect = `SELECT c.username, c.filename, c.content, c.secret, c.extra, n.address, COALESCE(n.openvpn_port,0), COALESCE(n.openvpn_transport,''), COALESCE(n.wireguard_port,0), COALESCE(n.anyconnect_port,0) FROM remote_client_configs c JOIN remote_nodes n ON n.id=c.node_id WHERE c.node_id=$1 AND c.username=$2 AND c.protocol=$3 ORDER BY c.filename`
+const storedConfigSelect = `SELECT c.username, c.filename, c.content, c.secret, c.extra, n.address, COALESCE(l.name,''), COALESCE(n.openvpn_port,0), COALESCE(n.openvpn_tcp_port,0), COALESCE(n.openvpn_transport,''), COALESCE(n.wireguard_port,0), COALESCE(n.anyconnect_port,0) FROM remote_client_configs c JOIN remote_nodes n ON n.id=c.node_id JOIN user_locations l ON l.id=n.id WHERE c.node_id=$1 AND c.username=$2 AND c.protocol=$3 ORDER BY c.filename`
 
 func scanStoredConfig(rows pgx.Rows) (storedConfig, error) {
 	var item storedConfig
-	err := rows.Scan(&item.username, &item.filename, &item.content, &item.secret, &item.extra, &item.address, &item.openvpnPort, &item.openvpnTransport, &item.wireguardPort, &item.anyconnectPort)
+	err := rows.Scan(&item.username, &item.filename, &item.content, &item.secret, &item.extra, &item.address, &item.nodeName, &item.openvpnPort, &item.openvpnTCPPort, &item.openvpnTransport, &item.wireguardPort, &item.anyconnectPort)
 	return item, err
 }
 
@@ -71,7 +72,7 @@ func (s *Service) storedConfigs(ctx context.Context, token [32]byte, userID, nod
 	return out, nil
 }
 
-func (s *Service) exportStoredOpenVPN(ctx context.Context, token [32]byte, userID, nodeID int64) (OpenVPNExport, error) {
+func (s *Service) exportStoredOpenVPN(ctx context.Context, token [32]byte, userID, nodeID int64, requestedTransport string) (OpenVPNExport, error) {
 	rows, err := s.storedConfigs(ctx, token, userID, nodeID, "openvpn")
 	if err != nil {
 		return OpenVPNExport{}, err
@@ -80,11 +81,12 @@ func (s *Service) exportStoredOpenVPN(ctx context.Context, token [32]byte, userI
 	if err != nil {
 		return OpenVPNExport{}, err
 	}
-	content, err := applyRemoteOpenVPN(row)
+	baseName := clientprofile.RenderOpenVPN(protocolsettings.ConfigName("openvpn"), row.username, row.nodeName)
+	content, filename, err := applyRemoteOpenVPNTransport(row, baseName, requestedTransport)
 	if err != nil {
 		return OpenVPNExport{}, err
 	}
-	return OpenVPNExport{Username: row.username, Filename: clientprofile.Name(row.username, clientprofile.OpenVPNExtension), Content: content, Password: row.secret, NodeID: nodeID}, nil
+	return OpenVPNExport{Username: row.username, Filename: filename, Content: content, Password: row.secret, NodeID: nodeID}, nil
 }
 
 func singleStoredOpenVPN(rows []storedConfig) (storedConfig, error) {
@@ -138,17 +140,22 @@ func (s *Service) exportStoredWireGuard(ctx context.Context, token [32]byte, use
 	if err != nil {
 		return ExportResult{}, err
 	}
+	tpl := protocolsettings.ConfigName("wireguard")
 	profiles := make([]ExportProfile, 0, len(rows))
-	for _, row := range rows {
+	for i, row := range rows {
+		name := row.filename
+		if tpl != "" {
+			name = clientprofile.RenderWireGuard(tpl, row.username, row.nodeName, i+1, len(rows))
+		}
 		payload := row.extra
 		if payload == "" {
 			payload = row.content
 		}
-		profiles = append(profiles, ExportProfile{Filename: row.filename, Content: row.content, QRPayload: payload})
+		profiles = append(profiles, ExportProfile{Filename: name, Content: row.content, QRPayload: payload})
 	}
 	first := rows[0].extra
 	if first == "" {
 		first = rows[0].content
 	}
-	return applyRemoteWireGuard(ExportResult{Username: rows[0].username, NodeID: nodeID, Filename: rows[0].filename, Content: rows[0].content, QRPayload: first, Profiles: profiles}, rows[0].address, rows[0].wireguardPort)
+	return applyRemoteWireGuard(ExportResult{Username: rows[0].username, NodeID: nodeID, Filename: profiles[0].Filename, Content: rows[0].content, QRPayload: first, Profiles: profiles}, rows[0].address, rows[0].wireguardPort)
 }

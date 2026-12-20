@@ -158,7 +158,7 @@ func TestFixedNodeAPIWithRealEnrollmentAndHeartbeatsDuringSettingsRoundTrip(t *t
 	}
 	fixtures := make([]clientNode, 2)
 	for i := range fixtures {
-		nodeID, token, err := nodes.CreateManual(ctx, fmt.Sprintf("edge-%d", i+1), "test", fmt.Sprintf("192.0.2.%d", i+1), origin+"/admin", []string{"wireguard"}, 0, "", 0, 0, 0)
+		nodeID, token, err := nodes.CreateManual(ctx, fmt.Sprintf("edge-%d", i+1), "test", fmt.Sprintf("192.0.2.%d", i+1), origin+"/admin", []string{"wireguard"}, 0, 0, "", 0, 0, 0)
 		if err != nil {
 			t.Fatal("manual node creation failed", err)
 		}

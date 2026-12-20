@@ -63,3 +63,22 @@ describe("nodeProtocolPortsSummary", () => {
     expect(nodeProtocolPortsSummary(lines, "default")).toContain("OVPN 1194/udp");
   });
 });
+
+describe("nodeProtocolPortLines dual openvpn", () => {
+  it("formats both udp and tcp ports when openvpn_transport is both", () => {
+    const lines = nodeProtocolPortLines({
+      id: 2,
+      name: "eu-1",
+      region: "de",
+      address: "198.51.100.10",
+      status: "active",
+      is_main: false,
+      protocols: ["openvpn"],
+      openvpn_port: 1194,
+      openvpn_tcp_port: 443,
+      openvpn_transport: "both",
+    } as never);
+    const ovpn = lines.find((l) => l.id === "openvpn");
+    expect(ovpn?.text).toBe("1194/udp · 443/tcp");
+  });
+});

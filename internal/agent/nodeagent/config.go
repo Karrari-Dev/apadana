@@ -5,13 +5,13 @@ import (
 	"os"
 	"strings"
 
+	"apadana.local/apadana"
 	"apadana.local/apadana/internal/panel/nodesvc"
 )
 
-const (
-	configPath = "/etc/apadana/node-agent.json"
-	version    = "1.0.1"
-)
+const configPath = "/etc/apadana/node-agent.json"
+
+var version = apadana.ReleaseVersion()
 
 var stateDir = "/var/lib/apadana/node"
 
@@ -20,6 +20,7 @@ type Config struct {
 	Credential       string   `json:"credential"`
 	Protocols        []string `json:"protocols"`
 	OpenVPNPort      int      `json:"openvpn_port"`
+	OpenVPNTCPPort   int      `json:"openvpn_tcp_port,omitempty"`
 	OpenVPNTransport string   `json:"openvpn_transport"`
 	WireGuardPort    int      `json:"wireguard_port"`
 	WireGuardPool    string   `json:"wireguard_pool"`
@@ -68,7 +69,10 @@ func normalize(c Config) (Config, error) {
 		if c.OpenVPNTransport == "" {
 			c.OpenVPNTransport = "udp"
 		}
-		if c.OpenVPNPort < 1 || c.OpenVPNPort > 65535 || c.OpenVPNTransport != "udp" && c.OpenVPNTransport != "tcp" {
+		if c.OpenVPNTransport == "both" && c.OpenVPNTCPPort == 0 {
+			c.OpenVPNTCPPort = nodesvc.DefaultOpenVPNTCPPort
+		}
+		if c.OpenVPNPort < 1 || c.OpenVPNPort > 65535 || (c.OpenVPNTransport != "udp" && c.OpenVPNTransport != "tcp" && c.OpenVPNTransport != "both") || (c.OpenVPNTransport == "both" && (c.OpenVPNTCPPort < 1 || c.OpenVPNTCPPort > 65535)) {
 			return Config{}, nodesvc.ErrInvalid
 		}
 	}

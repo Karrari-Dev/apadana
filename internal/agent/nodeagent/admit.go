@@ -13,7 +13,7 @@ func admit(local, elsewhere, ceiling int) bool {
 }
 
 func doorCap(mode string, max int) int {
-	if mode == "soft" || mode == "unlimited" || max < 1 {
+	if mode == "unlimited" || max < 1 {
 		return 0
 	}
 	return max

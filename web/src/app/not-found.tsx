@@ -7,6 +7,7 @@ import { isCustomerSubscriptionPath } from "@/lib/subscription-path";
 import { knownAdminLoginPath } from "@/lib/panel-path";
 import { useI18n } from "@/components/providers/i18n-provider";
 import { Button } from "@/components/ui/button";
+import shellStyles from "@/components/layout/panel-shell.module.css";
 
 const IS_SUB_UI = process.env.APADANA_UI_MODE === "subscription";
 
@@ -24,11 +25,11 @@ export default function NotFound() {
   }, [sub]);
 
   return (
-    <main className="grid min-h-[70vh] place-items-center px-6 py-12 text-center">
-      <div className="enterprise-card max-w-md px-8 py-10">
-        {sub ? null : <p className="text-[0.75rem] font-bold tracking-[0.12em] text-dim">APADANA</p>}
-        <h1 className="mt-2 text-xl font-semibold">{t(method ? "errors.methodTitle" : "errors.missingTitle")}</h1>
-        {sub ? null : <p className="mt-2 text-sm text-muted-foreground">{t("errors.missingBody")}</p>}
+    <main className={`apd-neo-tokens ${shellStyles.root} grid app-fill-h place-items-center px-6 py-12 text-center`}>
+      <div className={`enterprise-card ${shellStyles.dialog} w-full max-w-md px-8 py-10`}>
+        {sub ? null : <p className="text-xs font-semibold tracking-[0.14em] text-muted-foreground">APADANA</p>}
+        <h1 className="mt-3 text-xl font-semibold text-foreground">{t(method ? "errors.methodTitle" : "errors.missingTitle")}</h1>
+        {sub ? null : <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("errors.missingBody")}</p>}
         {!sub && loginHref ? (
           <Button asChild className="mt-6">
             <a href={loginHref}>{t("auth.signIn")}</a>

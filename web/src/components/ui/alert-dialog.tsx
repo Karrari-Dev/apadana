@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog";
+import { useMobileDialogViewport } from "@/lib/use-mobile-dialog-viewport";
 import { cn } from "@/lib/utils";
 import { buttonVariants, type ButtonProps } from "@/components/ui/button";
 
@@ -19,12 +20,20 @@ export function AlertDialogTrigger({
 
 export function AlertDialogContent({
   className,
+  style,
+  onFocusCapture,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Content>) {
+  const { viewportStyle, handleFocusCapture } = useMobileDialogViewport();
   return (
     <AlertDialogPrimitive.Portal>
       <AlertDialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40 data-[state=open]:animate-in data-[state=closed]:animate-out" />
       <AlertDialogPrimitive.Content
+        style={viewportStyle ? { ...viewportStyle, ...style } : style}
+        onFocusCapture={(event) => {
+          handleFocusCapture(event);
+          onFocusCapture?.(event);
+        }}
         className={cn(
           "glass-popover fixed left-1/2 z-50 flex w-[calc(100%-1.5rem)] min-w-0 max-w-lg -translate-x-1/2 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-contain rounded-[14px] p-4 duration-200 sm:p-6",
           "top-[max(0.75rem,env(safe-area-inset-top,0px))] translate-y-0 sm:top-1/2 sm:-translate-y-1/2",

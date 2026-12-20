@@ -42,6 +42,13 @@ func openVPNServerConfig(port int, proto, dir string) string {
 	return body
 }
 
+func openVPNTCPServerConfig(port int, dir string) string {
+	return fmt.Sprintf("local 0.0.0.0\nport %d\nproto tcp-server\ndev apnodeov1\ndev-type tun\ntopology subnet\nserver %s %s\nmax-clients %d\nca %s\ncert %s\nkey %s\ndh none\necdh-curve prime256v1\ncipher AES-256-GCM\ndata-ciphers AES-256-GCM\ndata-ciphers-fallback AES-256-GCM\nauth SHA256\ntls-version-min 1.2\n"+openvpn.ManagedSessionTimers+"persist-key\npersist-tun\nreneg-sec 0\nverb 1\nscript-security 2\ntmp-dir %s\nauth-user-pass-verify %s via-file\nclient-connect %s\nclient-disconnect %s\nverify-client-cert require\nremote-cert-tls client\nusername-as-common-name\nduplicate-cn\npush \"redirect-gateway def1 bypass-dhcp\"\npush \"dhcp-option DNS 1.1.1.1\"\npush \"dhcp-option DNS 9.9.9.9\"\npush \"block-ipv6\"\ntun-mtu 1400\nmssfix 1360\nmanagement %s unix\nstatus %s 10\nstatus-version 2\n",
+		port, vpnpool.Network(vpnpool.NodeOpenVPNTCP), vpnpool.Mask(vpnpool.NodeOpenVPNTCP), vpnpool.MaxClients,
+		filepath.Join(dir, "ca.crt"), filepath.Join(dir, "server.crt"), filepath.Join(dir, "server.key"),
+		dir, filepath.Join(dir, "auth.sh"), filepath.Join(dir, "connect.sh"), filepath.Join(dir, "disconnect.sh"), filepath.Join(dir, "mgmt-tcp"), filepath.Join(dir, "status-tcp.log"))
+}
+
 func anyConnectClientFile(address string, port int, username string) string {
 	return fmt.Sprintf("host %s\nport %d\nusername %s\npassword-file auth.txt\n", address, port, username)
 }

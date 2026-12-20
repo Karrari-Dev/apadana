@@ -32,13 +32,22 @@ func TestSubscriptionRouteRejectsTheSecretShape(t *testing.T) {
 			t.Fatalf("subscription route status %d", rec.Code)
 		}
 	}
-	if _, _, err := subscriptionNodeQuery("openvpn", "node_id=1"); err != nil {
+	if _, _, tr, err := subscriptionNodeQuery("openvpn", "node_id=1&transport=tcp"); err != nil || tr != "tcp" {
+		t.Fatal("the openvpn transport query was rejected")
+	}
+	if _, _, _, err := subscriptionNodeQuery("openvpn", "node_id=1&transport=both"); err == nil {
+		t.Fatal("invalid openvpn transport query was accepted")
+	}
+	if _, _, _, err := subscriptionNodeQuery("wireguard", "node_id=1&transport=tcp"); err == nil {
+		t.Fatal("wireguard accepted transport query")
+	}
+	if _, _, _, err := subscriptionNodeQuery("openvpn", "node_id=1"); err != nil {
 		t.Fatal("the node query was rejected")
 	}
-	if _, _, err := subscriptionNodeQuery("openvpn", "node_id=1&other=1"); err == nil {
+	if _, _, _, err := subscriptionNodeQuery("openvpn", "node_id=1&other=1"); err == nil {
 		t.Fatal("an extra query was accepted")
 	}
-	if _, _, err := subscriptionNodeQuery("portal", "node_id=1"); err == nil {
+	if _, _, _, err := subscriptionNodeQuery("portal", "node_id=1"); err == nil {
 		t.Fatal("the page accepted a query")
 	}
 	token := strings.Repeat("ab", 32)
@@ -54,13 +63,13 @@ func TestSubscriptionRouteRejectsTheSecretShape(t *testing.T) {
 	if kind, _, got, ok := subscriptionRoute("/api/v1/sub/"+token+"/brand/logo", ""); !ok || kind != "logo" || got != token {
 		t.Fatal("logo")
 	}
-	if _, _, err := subscriptionNodeQuery("wireguard", "node_id=1"); err != nil {
+	if _, _, _, err := subscriptionNodeQuery("wireguard", "node_id=1"); err != nil {
 		t.Fatal("wireguard node")
 	}
-	if _, _, err := subscriptionNodeQuery("logo", "v=1"); err != nil {
+	if _, _, _, err := subscriptionNodeQuery("logo", "v=1"); err != nil {
 		t.Fatal("logo revision")
 	}
-	if _, _, err := subscriptionNodeQuery("logo", "node_id=1"); err == nil {
+	if _, _, _, err := subscriptionNodeQuery("logo", "node_id=1"); err == nil {
 		t.Fatal("logo accepted a node")
 	}
 }

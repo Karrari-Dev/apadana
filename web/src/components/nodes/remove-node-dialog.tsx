@@ -419,6 +419,7 @@ export function RemoveNodeDialog({
                 <Button
                   type="button"
                   variant={phase === "running" ? "outline" : "default"}
+                  data-panel-span={phase !== "running" ? "" : undefined}
                   onClick={() => onOpenChange(false)}
                 >
                   {phase === "running" ? t("nodes.form.runInBackground") : t("nodes.form.close")}

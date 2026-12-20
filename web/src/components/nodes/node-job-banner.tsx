@@ -100,7 +100,10 @@ export function NodeJobBanner({
                     {job.status === "failed" ? ` · ${t("nodes.jobs.failed")}` : ""}
                     {job.status === "cancelled" ? ` · ${t("nodes.jobs.cancelled")}` : ""}
                   </p>
-                  <p className="truncate font-mono text-xs text-muted-foreground">
+                  <p
+                    dir={job.last_line ? "ltr" : undefined}
+                    className="truncate font-mono text-xs text-muted-foreground"
+                  >
                     {job.last_line || t("nodes.form.waitingOutput")}
                   </p>
                 </button>

@@ -29,6 +29,7 @@ func reconcile(ctx context.Context, cfg Config, address string) error {
 	if cfg.selected("openvpn") {
 		dir := stateDir + "/openvpn"
 		before := fileDigest(dir+"/server.conf") + fileDigest(dir+"/server.crt")
+		beforeTCP := fileDigest(dir+"/server-tcp.conf") + fileDigest(dir+"/server.crt")
 		if err := writeOpenVPN(cfg); err != nil {
 			return err
 		}
@@ -37,6 +38,37 @@ func reconcile(ctx context.Context, cfg Config, address string) error {
 		}
 		if fileDigest(dir+"/server.conf")+fileDigest(dir+"/server.crt") != before {
 			_ = restartUnit(ctx, "apadana-node-openvpn")
+		}
+		const tcpUnitPath = "/etc/systemd/system/apadana-node-openvpn-tcp.service"
+		tcpStartPath := stateDir + "/openvpn-tcp-start.sh"
+		if cfg.OpenVPNTransport == "both" {
+			if err := os.WriteFile(tcpStartPath, []byte("#!/bin/sh\nset -eu\nexec \"$(command -v openvpn)\" --config /var/lib/apadana/node/openvpn/server-tcp.conf\n"), 0700); err != nil {
+				return err
+			}
+			units := renderNodeUnits(cfg)
+			if body, ok := units["apadana-node-openvpn-tcp.service"]; ok {
+				unitBefore := fileDigest(tcpUnitPath)
+				if err := os.WriteFile(tcpUnitPath, []byte(body), 0600); err != nil {
+					return err
+				}
+				if fileDigest(tcpUnitPath) != unitBefore {
+					_ = exec.CommandContext(ctx, "systemctl", "daemon-reload").Run()
+				}
+			}
+			tcpActive := exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "apadana-node-openvpn-tcp.service").Run() == nil
+			if !tcpActive {
+				_ = exec.CommandContext(ctx, "systemctl", "enable", "--now", "apadana-node-openvpn-tcp.service").Run()
+			} else if fileDigest(dir+"/server-tcp.conf")+fileDigest(dir+"/server.crt") != beforeTCP {
+				_ = restartUnit(ctx, "apadana-node-openvpn-tcp")
+			}
+		} else {
+			if _, err := os.Stat(tcpUnitPath); err == nil {
+				_ = exec.CommandContext(ctx, "systemctl", "disable", "--now", "apadana-node-openvpn-tcp.service").Run()
+				_ = os.Remove(tcpUnitPath)
+				_ = os.Remove(tcpStartPath)
+				_ = exec.CommandContext(ctx, "ip", "link", "delete", "dev", "apnodeov1").Run()
+				_ = exec.CommandContext(ctx, "systemctl", "daemon-reload").Run()
+			}
 		}
 	}
 	if cfg.selected("anyconnect") {
@@ -54,11 +86,11 @@ func reconcile(ctx context.Context, cfg Config, address string) error {
 	}
 	if cfg.selected("l2tp") {
 		dir := stateDir + "/l2tp"
-		before := fileDigest(dir+"/ipsec.secret") + fileDigest(dir+"/xl2tpd.conf")
+		before := fileDigest(dir+"/ipsec.secret") + fileDigest(dir+"/xl2tpd.conf") + fileDigest(dir+"/options.xl2tpd") + fileDigest(dir+"/ipsec.conf")
 		if err := writeL2TP(cfg); err != nil {
 			return err
 		}
-		if fileDigest(dir+"/ipsec.secret")+fileDigest(dir+"/xl2tpd.conf") != before {
+		if fileDigest(dir+"/ipsec.secret")+fileDigest(dir+"/xl2tpd.conf")+fileDigest(dir+"/options.xl2tpd")+fileDigest(dir+"/ipsec.conf") != before {
 			if err := restartUnit(ctx, "apadana-node-l2tp"); err != nil {
 				return err
 			}
@@ -103,11 +135,11 @@ func ensureForward(ctx context.Context, cfg Config) error {
 	if egress == "" {
 		return nil
 	}
-	loose := []string{egress, "apnode0", "apnodeov0", "apnodecs0"}
+	loose := []string{egress, "apnode0", "apnodeov0", "apnodeov1", "apnodecs0"}
 	for _, iface := range loose {
 		_ = exec.CommandContext(ctx, "sysctl", "-w", "net.ipv4.conf."+iface+".rp_filter=2").Run()
 	}
-	pools := []string{vpnpool.NodeOpenVPN.String(), vpnpool.NodeAnyConnect.String(), vpnpool.NodeL2TP.String()}
+	pools := []string{vpnpool.NodeOpenVPN.String(), vpnpool.NodeOpenVPNTCP.String(), vpnpool.NodeAnyConnect.String(), vpnpool.NodeL2TP.String()}
 	if cfg.WireGuardPool != "" {
 		if prefix, err := netip.ParsePrefix(cfg.WireGuardPool); err == nil {
 			pools = append(pools, prefix.Masked().String())
@@ -134,7 +166,7 @@ func defaultRoute(ctx context.Context) string {
 	for i := 0; i < len(fields)-1; i++ {
 		if fields[i] == "dev" {
 			name := fields[i+1]
-			if name != "" && name != "apnode0" && name != "apnodeov0" && name != "apnodecs0" && !strings.HasPrefix(name, "ppp") {
+			if name != "" && name != "apnode0" && name != "apnodeov0" && name != "apnodeov1" && name != "apnodecs0" && !strings.HasPrefix(name, "ppp") {
 				return name
 			}
 		}

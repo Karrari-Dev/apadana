@@ -48,6 +48,23 @@ export async function fetchUserExport(
   switch (protocol) {
     case "openvpn": {
       const d = await usersApi.exportOpenVpn(userId, nodeId);
+      if (d.filename.toLowerCase().endsWith("-udp.ovpn")) {
+        try {
+          const tcp = await usersApi.exportOpenVpn(userId, nodeId, "tcp");
+          return {
+            kind: "file",
+            content: d.content,
+            filename: d.filename,
+            password: d.password,
+            profiles: [
+              { filename: d.filename, content: d.content },
+              { filename: tcp.filename, content: tcp.content },
+            ],
+          };
+        } catch {
+          return { kind: "file", content: d.content, filename: d.filename, password: d.password };
+        }
+      }
       return { kind: "file", content: d.content, filename: d.filename, password: d.password };
     }
     case "wireguard": {

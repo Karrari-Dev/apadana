@@ -43,7 +43,8 @@ type FormValues = {
   region: string;
   protocols: string[];
   openvpnPort: number;
-  openvpnTransport: "udp" | "tcp";
+  openvpnTcpPort: number;
+  openvpnTransport: "udp" | "tcp" | "both";
   wireguardPort: number;
   anyconnectPort: number;
   anyconnectPortUdp: number;
@@ -64,6 +65,7 @@ const DEFAULT_VALUES: FormValues = {
   region: "",
   protocols: [],
   openvpnPort: 1194,
+  openvpnTcpPort: 1195,
   openvpnTransport: "udp",
   wireguardPort: 51821,
   anyconnectPort: 4443,
@@ -96,7 +98,8 @@ function createAddNodeFormSchema(t: (key: string) => string) {
       region: z.string().trim().min(1, t("nodes.validation.required")).max(64),
       protocols: z.array(z.string()).min(1, t("nodes.validation.pickProtocol")),
       openvpnPort: port,
-      openvpnTransport: z.enum(["udp", "tcp"]),
+      openvpnTcpPort: port,
+      openvpnTransport: z.enum(["udp", "tcp", "both"]),
       wireguardPort: port,
       anyconnectPort: port,
       anyconnectPortUdp: port,
@@ -192,8 +195,8 @@ function ProtocolPortsBlock({
   t,
 }: {
   selectedProtocols: string[];
-  openvpnTransport: "udp" | "tcp";
-  onOpenvpnTransport: (v: "udp" | "tcp") => void;
+  openvpnTransport: "udp" | "tcp" | "both";
+  onOpenvpnTransport: (v: "udp" | "tcp" | "both") => void;
   register: ReturnType<typeof useForm<FormValues>>["register"];
   errors: ReturnType<typeof useForm<FormValues>>["formState"]["errors"];
   t: (key: string) => string;
@@ -218,15 +221,21 @@ function ProtocolPortsBlock({
             <Field id="ovpn-port" label={t("nodes.add.openvpnPort")} error={errors.openvpnPort?.message}>
               <Input id="ovpn-port" {...nodeErrorProps("ovpn-port", errors.openvpnPort?.message)} type="number" inputMode="numeric" {...register("openvpnPort")} />
             </Field>
+            {openvpnTransport === "both" ? (
+              <Field id="ovpn-tcp-port" label={t("nodes.add.openvpnTcpPort")} error={errors.openvpnTcpPort?.message}>
+                <Input id="ovpn-tcp-port" {...nodeErrorProps("ovpn-tcp-port", errors.openvpnTcpPort?.message)} type="number" inputMode="numeric" {...register("openvpnTcpPort")} />
+              </Field>
+            ) : null}
             <Field id="ovpn-transport" label={t("nodes.add.openvpnTransport")}>
               <DialogSelect
                 id="ovpn-transport"
                 portalled={false}
                 value={openvpnTransport}
-                onValueChange={(v) => onOpenvpnTransport(v as "udp" | "tcp")}
+                onValueChange={(v) => onOpenvpnTransport(v as "udp" | "tcp" | "both")}
                 options={[
                   { value: "udp", label: "UDP" },
                   { value: "tcp", label: "TCP" },
+                  { value: "both", label: t("settingsProtocols.transportBoth") },
                 ]}
               />
             </Field>
@@ -445,6 +454,7 @@ export function AddNodeDialog({
         panel_api_address: address,
         protocols: values.protocols as NodeProvisionProtocol[],
         openvpn_port: values.openvpnPort,
+        ...(values.openvpnTransport === "both" ? { openvpn_tcp_port: values.openvpnTcpPort } : {}),
         openvpn_transport: values.openvpnTransport,
         wireguard_port: values.wireguardPort,
         anyconnect_port: values.anyconnectPort,
@@ -498,6 +508,7 @@ export function AddNodeDialog({
         region: values.region.trim(),
         protocols: values.protocols as NodeProvisionProtocol[],
         openvpn_port: values.openvpnPort,
+        ...(values.openvpnTransport === "both" ? { openvpn_tcp_port: values.openvpnTcpPort } : {}),
         openvpn_transport: values.openvpnTransport,
         wireguard_port: values.wireguardPort,
         anyconnect_port: values.anyconnectPort,
@@ -561,7 +572,7 @@ export function AddNodeDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-users-modal="form" className={`${DIALOG_SHELL} ${shellStyles.dialog} ${userStyles.dialog}`}>
+      <DialogContent data-users-modal="form" className={`${DIALOG_SHELL} apd-neo-tokens ${shellStyles.dialog} ${userStyles.dialog}`}>
         <DialogHeader className={userStyles.dialogHeader}>
           <DialogTitle className="text-xl">{t("nodes.add.title")}</DialogTitle>
           <DialogDescription className="text-sm leading-relaxed">
@@ -609,7 +620,7 @@ export function AddNodeDialog({
               </div>
             </div>
             <div className={userStyles.dialogActions}>
-              <Button type="button" onClick={handleClose}>{t("nodes.form.close")}</Button>
+              <Button type="button" data-panel-span onClick={handleClose}>{t("nodes.form.close")}</Button>
             </div>
           </div>
         ) : phase === "form" ? (

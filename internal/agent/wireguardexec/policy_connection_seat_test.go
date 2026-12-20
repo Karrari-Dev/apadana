@@ -21,7 +21,6 @@ func TestStrictWireGuardTrafficRequiresAnApprovedSeat(t *testing.T) {
 		{"unknown", wgpolicy.Spec{ConnectionMode: "strict", MaxConnections: &limit}, peer, nil, false},
 		{"different peer", wgpolicy.Spec{ConnectionMode: "strict", MaxConnections: &limit}, other, approve, false},
 		{"approved", wgpolicy.Spec{ConnectionMode: "strict", MaxConnections: &limit}, peer, approve, true},
-		{"soft", wgpolicy.Spec{ConnectionMode: "soft", MaxConnections: &limit}, peer, nil, true},
 		{"unlimited", wgpolicy.Spec{ConnectionMode: "unlimited"}, peer, nil, true},
 	}
 	for _, tt := range cases {

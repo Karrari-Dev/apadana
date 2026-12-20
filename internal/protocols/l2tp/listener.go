@@ -31,11 +31,11 @@ const (
 )
 
 func ProductConfig() []byte {
-	return []byte("[global]\nport = 1701\naccess control = no\n\n[lns default]\nip range = " + vpnpool.FirstClient(vpnpool.PanelL2TP).String() + "-" + vpnpool.LastClient(vpnpool.PanelL2TP).String() + "\nlocal ip = " + vpnpool.Gateway(vpnpool.PanelL2TP).String() + "\nrequire chap = yes\nrefuse pap = yes\nrequire authentication = yes\nname = apadana\npppoptfile = /var/lib/apadana/l2tp/options.xl2tpd\nlength bit = yes\n")
+	return []byte("[global]\nport = 1701\nlisten-addr = 0.0.0.0\nforce userspace = yes\naccess control = no\n\n[lns default]\nip range = " + vpnpool.FirstClient(vpnpool.PanelL2TP).String() + "-" + vpnpool.LastClient(vpnpool.PanelL2TP).String() + "\nlocal ip = " + vpnpool.Gateway(vpnpool.PanelL2TP).String() + "\nrefuse pap = yes\nrequire authentication = yes\nname = apadana\npppoptfile = /var/lib/apadana/l2tp/options.xl2tpd\nlength bit = yes\n")
 }
 
 func ProductPPPOptions() []byte {
-	return []byte("auth\nrefuse-pap\nrequire-chap\nmtu 1400\nmru 1400\nnodefaultroute\nnoipdefault\nnobsdcomp\nnovj\nip-up-script /var/lib/apadana/l2tp/session-up\nip-down-script /var/lib/apadana/l2tp/session-down\n")
+	return []byte("require-mschap-v2\nauth\nrefuse-pap\nrefuse-eap\nrefuse-mschap\nms-dns 8.8.8.8\nms-dns 1.1.1.1\nnoipv6\nmtu 1400\nmru 1400\nnodefaultroute\nnoipdefault\nnobsdcomp\nnovj\nnovjccomp\nnopcomp\nnoaccomp\nnoccp\nlcp-echo-interval 30\nlcp-echo-failure 5\nip-up-script /var/lib/apadana/l2tp/session-up\nip-down-script /var/lib/apadana/l2tp/session-down\n")
 }
 
 func sessionUpScript() []byte {

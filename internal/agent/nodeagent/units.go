@@ -8,7 +8,7 @@ func renderNodeUnits(cfg Config) map[string]string {
 			"Apadana node agent",
 			"After=network-online.target\nWants=network-online.target\n",
 			"ExecStart=/opt/apadana/bin/apadana-agent run\nRestart=always\nRestartSec=2\n",
-			"/var/lib/apadana/node /etc/apadana /etc/ppp /etc/strongswan.d/charon /etc/apparmor.d/local /etc/sysctl.d",
+			"/var/lib/apadana/node /etc/apadana /etc/ppp /etc/strongswan.d/charon /etc/apparmor.d/local /etc/sysctl.d /etc/systemd/system",
 			"CAP_NET_ADMIN",
 			"AF_UNIX AF_NETLINK AF_INET AF_INET6",
 			"no",
@@ -41,6 +41,19 @@ func renderNodeUnits(cfg Config) map[string]string {
 			"256",
 			"512M",
 		)
+		if cfg.OpenVPNTransport == "both" {
+			units["apadana-node-openvpn-tcp.service"] = nodeUnit(
+				"Apadana node listener (TCP)",
+				"After=network-online.target\n",
+				"ExecStart=/var/lib/apadana/node/openvpn-tcp-start.sh\nRestart=on-failure\nRestartSec=2\n",
+				"/var/lib/apadana/node",
+				"CAP_NET_ADMIN CAP_NET_BIND_SERVICE",
+				"AF_UNIX AF_NETLINK AF_INET AF_INET6",
+				"yes",
+				"256",
+				"512M",
+			)
+		}
 	}
 	if cfg.selected("anyconnect") {
 		units["apadana-node-ocserv.service"] = nodeUnit(

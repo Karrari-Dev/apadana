@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"apadana.local/apadana"
 )
 
 func configFixture(t *testing.T) []byte {
@@ -26,7 +28,7 @@ func TestConfigStrictRoundTripAndDetachedCopies(t *testing.T) {
 	if err != nil {
 		t.Fatal("valid pretty/config field order rejected")
 	}
-	if Version != "1.0.0" || cfg.SchemaVersion != 2 || len(cfg.Interfaces) != 1 {
+	if Version != apadana.ReleaseVersion() || cfg.SchemaVersion != 2 || len(cfg.Interfaces) != 1 {
 		t.Fatal("config metadata mismatch")
 	}
 	encoded, err := json.Marshal(cfg)

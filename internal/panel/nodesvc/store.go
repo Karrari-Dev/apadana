@@ -27,6 +27,7 @@ type Node struct {
 	Status           string
 	Protocols        []string
 	OpenVPNPort      *int
+	OpenVPNTCPPort   *int
 	OpenVPNTransport string
 	WireGuardPort    *int
 	AnyConnectPort   *int
@@ -40,7 +41,7 @@ type Node struct {
 	Report           json.RawMessage
 }
 
-const remoteNodeColumns = `n.id,l.name,n.region,n.address,n.ssh_port,n.status,n.protocols,n.openvpn_port,n.openvpn_transport,n.wireguard_port,n.anyconnect_port,n.anyconnect_port_udp,n.agent_version,n.panel_url,n.last_heartbeat_at,n.created_at,n.updated_at,COALESCE(n.wireguard_pool::text,''),n.report`
+const remoteNodeColumns = `n.id,l.name,n.region,n.address,n.ssh_port,n.status,n.protocols,n.openvpn_port,n.openvpn_tcp_port,n.openvpn_transport,n.wireguard_port,n.anyconnect_port,n.anyconnect_port_udp,n.agent_version,n.panel_url,n.last_heartbeat_at,n.created_at,n.updated_at,COALESCE(n.wireguard_pool::text,''),n.report`
 
 type Usage struct {
 	Username string
@@ -97,7 +98,7 @@ func newUUID() (string, error) {
 	return fmt.Sprintf("%s-%s-%s-%s-%s", hex.EncodeToString(b[0:4]), hex.EncodeToString(b[4:6]), hex.EncodeToString(b[6:8]), hex.EncodeToString(b[8:10]), hex.EncodeToString(b[10:16])), nil
 }
 
-func (s *Service) insertNode(ctx context.Context, tx pgx.Tx, name, region, address string, sshPort int, protocols []string, ovpn, wg, ac, acUDP int, transport, panelURL string) (int64, string, error) {
+func (s *Service) insertNode(ctx context.Context, tx pgx.Tx, name, region, address string, sshPort int, protocols []string, ovpn, ovpnTCP, wg, ac, acUDP int, transport, panelURL string) (int64, string, error) {
 	var count int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM user_locations WHERE name=$1`, name).Scan(&count); err != nil {
 		return 0, "", err
@@ -113,12 +114,12 @@ func (s *Service) insertNode(ctx context.Context, tx pgx.Tx, name, region, addre
 	if err = tx.QueryRow(ctx, `INSERT INTO user_locations(id,node_id,name,is_main) SELECT COALESCE(MAX(id),0)+1,$1,$2,false FROM user_locations RETURNING id`, nodeUUID, name).Scan(&id); err != nil {
 		return 0, "", err
 	}
-	ovpnP, wgP, acP, acU := portPtr(ovpn), portPtr(wg), portPtr(ac), portPtr(acUDP)
+	ovpnP, ovpnTCPP, wgP, acP, acU := portPtr(ovpn), portPtr(ovpnTCP), portPtr(wg), portPtr(ac), portPtr(acUDP)
 	pool, err := s.allocateWireGuardPool(ctx, tx)
 	if err != nil {
 		return 0, "", err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO remote_nodes(id,address,ssh_port,region,status,protocols,openvpn_port,openvpn_transport,wireguard_port,anyconnect_port,anyconnect_port_udp,panel_url,wireguard_pool) VALUES($1,$2,$3,$4,'provisioning',$5,$6,$7,$8,$9,$10,$11,$12)`, id, address, sshPort, region, protocols, ovpnP, transport, wgP, acP, acU, panelURL, pool.String()); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO remote_nodes(id,address,ssh_port,region,status,protocols,openvpn_port,openvpn_tcp_port,openvpn_transport,wireguard_port,anyconnect_port,anyconnect_port_udp,panel_url,wireguard_pool) VALUES($1,$2,$3,$4,'provisioning',$5,$6,$7,$8,$9,$10,$11,$12,$13)`, id, address, sshPort, region, protocols, ovpnP, ovpnTCPP, transport, wgP, acP, acU, panelURL, pool.String()); err != nil {
 		return 0, "", err
 	}
 	token, sum, err := NewSecret()
@@ -142,8 +143,8 @@ func portPtr(v int) *int {
 	return &v
 }
 
-func (s *Service) CreateManual(ctx context.Context, name, region, address, panelURL string, protocols []string, ovpn int, transport string, wg, ac, acUDP int) (int64, string, error) {
-	p, err := NormalizeProvision(Provision{Name: name, Region: region, Address: address, Protocols: protocols, OpenVPNPort: ovpn, OpenVPNTransport: transport, WireGuardPort: wg, AnyConnectPort: ac, AnyConnectUDP: acUDP, PanelURL: panelURL, SSH: SSH{Host: address, Password: "manual", Fingerprint: "manual"}})
+func (s *Service) CreateManual(ctx context.Context, name, region, address, panelURL string, protocols []string, ovpn, ovpnTCP int, transport string, wg, ac, acUDP int) (int64, string, error) {
+	p, err := NormalizeProvision(Provision{Name: name, Region: region, Address: address, Protocols: protocols, OpenVPNPort: ovpn, OpenVPNTCPPort: ovpnTCP, OpenVPNTransport: transport, WireGuardPort: wg, AnyConnectPort: ac, AnyConnectUDP: acUDP, PanelURL: panelURL, SSH: SSH{Host: address, Password: "manual", Fingerprint: "manual"}})
 	if err != nil {
 		return 0, "", err
 	}
@@ -153,7 +154,7 @@ func (s *Service) CreateManual(ctx context.Context, name, region, address, panel
 		if _, err := tx.Exec(ctx, `LOCK TABLE user_locations IN SHARE ROW EXCLUSIVE MODE`); err != nil {
 			return err
 		}
-		id, token, err = s.insertNode(ctx, tx, p.Name, p.Region, p.Address, 22, p.Protocols, p.OpenVPNPort, p.WireGuardPort, p.AnyConnectPort, p.AnyConnectUDP, p.OpenVPNTransport, p.PanelURL)
+		id, token, err = s.insertNode(ctx, tx, p.Name, p.Region, p.Address, 22, p.Protocols, p.OpenVPNPort, p.OpenVPNTCPPort, p.WireGuardPort, p.AnyConnectPort, p.AnyConnectUDP, p.OpenVPNTransport, p.PanelURL)
 		return err
 	})
 	return id, token, err
@@ -183,7 +184,7 @@ type scanner interface{ Scan(dest ...any) error }
 
 func scanNode(row scanner) (Node, error) {
 	var n Node
-	err := row.Scan(&n.ID, &n.Name, &n.Region, &n.Address, &n.SSHPort, &n.Status, &n.Protocols, &n.OpenVPNPort, &n.OpenVPNTransport, &n.WireGuardPort, &n.AnyConnectPort, &n.AnyConnectUDP, &n.AgentVersion, &n.PanelURL, &n.LastHeartbeat, &n.CreatedAt, &n.UpdatedAt, &n.WireGuardPool, &n.Report)
+	err := row.Scan(&n.ID, &n.Name, &n.Region, &n.Address, &n.SSHPort, &n.Status, &n.Protocols, &n.OpenVPNPort, &n.OpenVPNTCPPort, &n.OpenVPNTransport, &n.WireGuardPort, &n.AnyConnectPort, &n.AnyConnectUDP, &n.AgentVersion, &n.PanelURL, &n.LastHeartbeat, &n.CreatedAt, &n.UpdatedAt, &n.WireGuardPool, &n.Report)
 	return n, err
 }
 
@@ -370,7 +371,7 @@ ON CONFLICT (node_id, user_id) DO UPDATE SET revision=EXCLUDED.revision, usernam
 	return count, nil
 }
 
-func (s *Service) UpdatePorts(ctx context.Context, id int64, ovpn *int, transport string, wg, ac, acUDP *int) error {
+func (s *Service) UpdatePorts(ctx context.Context, id int64, ovpn, ovpnTCP *int, transport string, wg, ac, acUDP *int) error {
 	n, err := s.Get(ctx, id)
 	if err != nil {
 		return err
@@ -391,13 +392,21 @@ func (s *Service) UpdatePorts(ctx context.Context, id int64, ovpn *int, transpor
 	if ac != nil && !validPort(*ac) || acUDP != nil && !validPort(*acUDP) {
 		return ErrInvalid
 	}
-	if transport != "" && transport != "udp" && transport != "tcp" {
+	if ovpnTCP != nil && (!selected["openvpn"] || !validPort(*ovpnTCP)) {
+		return ErrInvalid
+	}
+	if transport != "" && transport != "udp" && transport != "tcp" && transport != "both" {
 		return ErrInvalid
 	}
 	if transport == "" {
 		transport = n.OpenVPNTransport
 	}
-	_, err = s.pool.Exec(ctx, `UPDATE remote_nodes SET openvpn_port=COALESCE($2,openvpn_port), openvpn_transport=$3, wireguard_port=COALESCE($4,wireguard_port), anyconnect_port=COALESCE($5,anyconnect_port), anyconnect_port_udp=COALESCE($6,anyconnect_port_udp), updated_at=clock_timestamp() WHERE id=$1`, id, ovpn, transport, wg, ac, acUDP)
+	clearTCP := transport != "both"
+	if transport == "both" && ovpnTCP == nil && n.OpenVPNTCPPort == nil {
+		d := DefaultOpenVPNTCPPort
+		ovpnTCP = &d
+	}
+	_, err = s.pool.Exec(ctx, `UPDATE remote_nodes SET openvpn_port=COALESCE($2,openvpn_port), openvpn_tcp_port=CASE WHEN $8 THEN NULL ELSE COALESCE($3,openvpn_tcp_port) END, openvpn_transport=$4, wireguard_port=COALESCE($5,wireguard_port), anyconnect_port=COALESCE($6,anyconnect_port), anyconnect_port_udp=COALESCE($7,anyconnect_port_udp), updated_at=clock_timestamp() WHERE id=$1`, id, ovpn, ovpnTCP, transport, wg, ac, acUDP, clearTCP)
 	if err != nil {
 		return ErrStorage
 	}
@@ -935,17 +944,25 @@ func (s *Service) applyReportedPorts(ctx context.Context, n Node, beat Heartbeat
 		value := beat.Ports["anyconnect_udp"]
 		acUDP = &value
 	}
+	var ovpnTCP *int
+	if beat.Ports["openvpn_tcp"] > 0 {
+		value := beat.Ports["openvpn_tcp"]
+		ovpnTCP = &value
+	}
 	transport := n.OpenVPNTransport
-	if beat.Transport == "udp" || beat.Transport == "tcp" {
+	if beat.Transport == "udp" || beat.Transport == "tcp" || beat.Transport == "both" {
 		transport = beat.Transport
 	}
-	return s.UpdatePorts(ctx, n.ID, ovpn, transport, wg, ac, acUDP)
+	return s.UpdatePorts(ctx, n.ID, ovpn, ovpnTCP, transport, wg, ac, acUDP)
 }
 
 func portMap(n Node) map[string]int {
 	out := map[string]int{}
 	if n.OpenVPNPort != nil {
 		out["openvpn"] = *n.OpenVPNPort
+	}
+	if n.OpenVPNTCPPort != nil {
+		out["openvpn_tcp"] = *n.OpenVPNTCPPort
 	}
 	if n.WireGuardPort != nil {
 		out["wireguard"] = *n.WireGuardPort

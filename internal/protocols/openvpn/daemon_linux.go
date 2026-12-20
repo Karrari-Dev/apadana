@@ -28,13 +28,20 @@ func (*Running) String() string                 { return redacted }
 func (*Running) GoString() string               { return redacted }
 func (*Running) Format(state fmt.State, _ rune) { _, _ = io.WriteString(state, redacted) }
 
+const tcpClientIDOffset int64 = 1000000000
+
 type Running struct {
 	cmd       *exec.Cmd
+	bin       string
+	dir       string
 	device    string
 	log       string
+	sock      string
 	exited    chan struct{}
 	once      sync.Once
 	waitErr   error
+	secMu     sync.Mutex
+	secondary *Running
 	shapedMu  sync.Mutex
 	shaped    map[string]shapedPeer
 	rates     map[string]*int64
@@ -55,7 +62,64 @@ func Start(bin, dir string) (*Running, error) {
 		running.Stop()
 		return nil, ErrDaemon
 	}
+	if HasTCPConfig(dir) {
+		if err = running.SyncSecondary(); err != nil {
+			running.Stop()
+			return nil, ErrDaemon
+		}
+	}
 	return running, nil
+}
+
+func (r *Running) secondaryRunning() *Running {
+	if r == nil {
+		return nil
+	}
+	r.secMu.Lock()
+	sec := r.secondary
+	r.secMu.Unlock()
+	return sec
+}
+
+func (r *Running) SyncSecondary() error {
+	if r == nil || r.bin == "" || r.dir == "" {
+		return ErrDaemon
+	}
+	r.secMu.Lock()
+	prev := r.secondary
+	r.secondary = nil
+	r.secMu.Unlock()
+	if prev != nil {
+		prev.Stop()
+		_ = exec.Command("ip", "link", "delete", "dev", "ovpifb1").Run()
+	}
+	if !HasTCPConfig(r.dir) {
+		_ = os.Remove(filepath.Join(r.dir, TCPManagementSocket))
+		_ = exec.Command("ip", "link", "delete", "dev", TCPDevice).Run()
+		_ = exec.Command("ip", "link", "delete", "dev", "ovpifb1").Run()
+		return nil
+	}
+	sec, err := beginWith(r.bin, r.dir, TCPServerConfigFile, "service-tcp.log", "service-tcp.pid", TCPManagementSocket)
+	if err != nil {
+		return ErrDaemon
+	}
+	if err = sec.WaitReady(12 * time.Second); err != nil || waitSocket(filepath.Join(r.dir, TCPManagementSocket)) != nil {
+		sec.Stop()
+		return ErrDaemon
+	}
+	r.secMu.Lock()
+	r.secondary = sec
+	r.secMu.Unlock()
+	r.shapedMu.Lock()
+	var limits []SpeedLimit
+	for name, rate := range r.rates {
+		limits = append(limits, SpeedLimit{Name: name, Kbps: rate})
+	}
+	r.shapedMu.Unlock()
+	if len(limits) > 0 {
+		_ = sec.applySpeeds(limits, false)
+	}
+	return nil
 }
 
 func (r *Running) SessionUsage(name string) (Traffic, error) {
@@ -224,7 +288,7 @@ func (r *Running) CloseSession(name string) (accounting.Sample, error) {
 }
 
 func (r *Running) reconcileSlots(name string) error {
-	sessions, err := r.statusSessions()
+	sessions, err := r.Sessions()
 	if err != nil {
 		return err
 	}
@@ -264,11 +328,19 @@ func (r *Running) reconcileSlots(name string) error {
 }
 
 func (r *Running) readClientUsage(name string) (string, int64, int64, bool, error) {
-	body, err := r.status()
+	rows, err := r.readClientUsages(name)
 	if err != nil {
-		return "", 0, 0, false, ErrDaemon
+		return "", 0, 0, false, err
 	}
-	return parseStatusUsage(body, name)
+	if len(rows) == 0 {
+		return "", 0, 0, false, nil
+	}
+	var up, down int64
+	for _, row := range rows {
+		up += row.upload
+		down += row.download
+	}
+	return rows[0].id, up, down, true, nil
 }
 
 func (r *Running) readClientUsages(name string) ([]usageRow, error) {
@@ -276,7 +348,18 @@ func (r *Running) readClientUsages(name string) ([]usageRow, error) {
 	if err != nil {
 		return nil, ErrDaemon
 	}
-	return parseStatusClients(body, name)
+	rows, err := parseStatusClients(body, name)
+	if err != nil {
+		return nil, err
+	}
+	if sec := r.secondaryRunning(); sec != nil {
+		if secBody, secErr := sec.status(); secErr == nil {
+			if secRows, parseErr := parseStatusClients(secBody, name); parseErr == nil {
+				rows = append(rows, offsetUsageRows(secRows, tcpUsageIDOffset)...)
+			}
+		}
+	}
+	return rows, nil
 }
 
 func (r *Running) AccountTotals() (map[string]Traffic, error) {
@@ -290,6 +373,13 @@ func (r *Running) AccountTotals() (map[string]Traffic, error) {
 	live, err := parseAllStatusUsage(body)
 	if err != nil {
 		return nil, err
+	}
+	if sec := r.secondaryRunning(); sec != nil {
+		if secBody, secErr := sec.status(); secErr == nil {
+			if secLive, parseErr := parseAllStatusUsage(secBody); parseErr == nil {
+				live = append(live, offsetUsageRows(secLive, tcpUsageIDOffset)...)
+			}
+		}
 	}
 	_, stored, err := loadUsage(filepath.Dir(r.log))
 	if err != nil {
@@ -327,7 +417,23 @@ func (r *Running) Sessions() ([]LiveSession, error) {
 	if err != nil {
 		return nil, ErrDaemon
 	}
-	return parseLiveSessions(body)
+	out, err := parseLiveSessions(body)
+	if err != nil {
+		return nil, err
+	}
+	if sec := r.secondaryRunning(); sec != nil {
+		if secBody, secErr := sec.status(); secErr == nil {
+			if secRows, parseErr := parseLiveSessions(secBody); parseErr == nil {
+				for _, row := range secRows {
+					if cid, convErr := strconv.ParseInt(row.ClientID, 10, 64); convErr == nil {
+						row.ClientID = strconv.FormatInt(tcpClientIDOffset+cid, 10)
+					}
+					out = append(out, row)
+				}
+			}
+		}
+	}
+	return out, nil
 }
 
 func (r *Running) killSession(name string) error {
@@ -335,6 +441,10 @@ func (r *Running) killSession(name string) error {
 	body, err := r.management("kill "+name+"\n", true)
 	if err != nil {
 		return ErrDaemon
+	}
+	if sec := r.secondaryRunning(); sec != nil {
+		sec.forgetStatus()
+		_, _ = sec.management("kill "+name+"\n", true)
 	}
 	if strings.Contains(body, "SUCCESS") || strings.Contains(body, "not found") {
 		return nil
@@ -345,6 +455,22 @@ func (r *Running) killSession(name string) error {
 func (r *Running) DisconnectClient(clientID string) error {
 	if r == nil || !canonicalID(clientID) {
 		return ErrInvalid
+	}
+	if cid, convErr := strconv.ParseInt(clientID, 10, 64); convErr == nil && cid >= tcpClientIDOffset {
+		sec := r.secondaryRunning()
+		if sec == nil {
+			return nil
+		}
+		defer sec.forgetStatus()
+		rawID := strconv.FormatInt(cid-tcpClientIDOffset, 10)
+		body, err := sec.management("client-kill "+rawID+"\n", true)
+		if err != nil {
+			return ErrDaemon
+		}
+		if strings.Contains(body, "SUCCESS") || strings.Contains(body, "not found") {
+			return nil
+		}
+		return ErrDaemon
 	}
 	defer r.forgetStatus()
 	body, err := r.management("client-kill "+clientID+"\n", true)
@@ -376,6 +502,15 @@ func (r *Running) SessionOpen(name string) (bool, error) {
 	for _, line := range strings.Split(body, "\n") {
 		if strings.HasPrefix(strings.TrimSpace(line), prefix) {
 			return true, nil
+		}
+	}
+	if sec := r.secondaryRunning(); sec != nil {
+		if secBody, secErr := sec.status(); secErr == nil {
+			for _, line := range strings.Split(secBody, "\n") {
+				if strings.HasPrefix(strings.TrimSpace(line), prefix) {
+					return true, nil
+				}
+			}
 		}
 	}
 	return false, nil
@@ -410,6 +545,10 @@ func (r *Running) Stop() {
 }
 
 func begin(bin, dir, config string) (*Running, error) {
+	return beginWith(bin, dir, config, "service.log", "service.pid", "mgmt.sock")
+}
+
+func beginWith(bin, dir, config, logName, pidName, sockName string) (*Running, error) {
 	if bin == "" || strings.ContainsAny(bin, " \t\r\n") {
 		return nil, ErrDaemon
 	}
@@ -417,12 +556,12 @@ func begin(bin, dir, config string) (*Running, error) {
 	if err != nil {
 		return nil, ErrDaemon
 	}
-	logPath := filepath.Join(dir, "service.log")
+	logPath := filepath.Join(dir, logName)
 	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|os.O_APPEND, 0600)
 	if err != nil {
 		return nil, ErrDaemon
 	}
-	cmd := exec.Command(bin, "--cd", dir, "--config", filepath.Join(dir, config), "--writepid", filepath.Join(dir, "service.pid"))
+	cmd := exec.Command(bin, "--cd", dir, "--config", filepath.Join(dir, config), "--writepid", filepath.Join(dir, pidName))
 	cmd.Dir = dir
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
@@ -432,7 +571,7 @@ func begin(bin, dir, config string) (*Running, error) {
 		_ = logFile.Close()
 		return nil, ErrDaemon
 	}
-	running := &Running{cmd: cmd, device: device, log: logPath, exited: make(chan struct{})}
+	running := &Running{cmd: cmd, bin: bin, dir: dir, device: device, log: logPath, sock: sockName, exited: make(chan struct{})}
 	go daemonlog.Cap(logFile, daemonlog.Limit, daemonlog.Every, running.exited)
 	go func() {
 		running.waitErr = cmd.Wait()
@@ -443,6 +582,14 @@ func begin(bin, dir, config string) (*Running, error) {
 }
 
 func (r *Running) halt() {
+	r.secMu.Lock()
+	sec := r.secondary
+	r.secondary = nil
+	r.secMu.Unlock()
+	if sec != nil {
+		sec.Stop()
+		_ = exec.Command("ip", "link", "delete", "dev", "ovpifb1").Run()
+	}
 	pid := 0
 	if r.cmd != nil && r.cmd.Process != nil {
 		pid = r.cmd.Process.Pid
@@ -532,7 +679,11 @@ func (r *Running) forgetStatus() {
 }
 
 func (r *Running) management(cmd string, untilEnd bool) (string, error) {
-	conn, err := net.DialTimeout("unix", filepath.Join(filepath.Dir(r.log), "mgmt.sock"), 2*time.Second)
+	sock := r.sock
+	if sock == "" {
+		sock = "mgmt.sock"
+	}
+	conn, err := net.DialTimeout("unix", filepath.Join(filepath.Dir(r.log), sock), 2*time.Second)
 	if err != nil {
 		return "", ErrDaemon
 	}
@@ -665,6 +816,13 @@ func ReloadService(dir string) error {
 	}
 	if err = syscall.Kill(pid, syscall.SIGHUP); err != nil {
 		return ErrDaemon
+	}
+	if rawTCP, tcpErr := os.ReadFile(filepath.Join(abs, "service-tcp.pid")); tcpErr == nil && len(rawTCP) > 0 && len(rawTCP) <= 16 {
+		if pidTCP, convErr := strconv.Atoi(strings.TrimSpace(string(rawTCP))); convErr == nil && pidTCP >= 2 {
+			if cmdTCP, cmdErr := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pidTCP)); cmdErr == nil && bytes.Contains(cmdTCP, []byte("openvpn")) {
+				_ = syscall.Kill(pidTCP, syscall.SIGHUP)
+			}
+		}
 	}
 	return nil
 }

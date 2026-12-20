@@ -14,8 +14,12 @@ import (
 
 func TestProductConfigIsTheUDPListener(t *testing.T) {
 	body := ProductConfig()
-	if !ConfigAccepted(body) || !bytes.Contains(body, []byte("port = 1701\n")) || !bytes.Contains(body, []byte("local ip = 10.73.0.1\n")) || !bytes.Contains(body, []byte("ip range = 10.73.0.2-10.73.255.254\n")) || !bytes.Contains(body, []byte("pppoptfile = /var/lib/apadana/l2tp/options.xl2tpd\n")) {
+	if !ConfigAccepted(body) || !bytes.Contains(body, []byte("port = 1701\n")) || !bytes.Contains(body, []byte("listen-addr = 0.0.0.0\n")) || !bytes.Contains(body, []byte("force userspace = yes\n")) || !bytes.Contains(body, []byte("local ip = 10.73.0.1\n")) || !bytes.Contains(body, []byte("ip range = 10.73.0.2-10.73.255.254\n")) || !bytes.Contains(body, []byte("pppoptfile = /var/lib/apadana/l2tp/options.xl2tpd\n")) || bytes.Contains(body, []byte("require chap = yes")) {
 		t.Fatal("product config")
+	}
+	opts := ProductPPPOptions()
+	if !bytes.Contains(opts, []byte("require-mschap-v2\n")) || !bytes.Contains(opts, []byte("auth\n")) || !bytes.Contains(opts, []byte("refuse-pap\n")) || !bytes.Contains(opts, []byte("refuse-eap\n")) || !bytes.Contains(opts, []byte("refuse-mschap\n")) || !bytes.Contains(opts, []byte("ms-dns 8.8.8.8\n")) || !bytes.Contains(opts, []byte("ms-dns 1.1.1.1\n")) || !bytes.Contains(opts, []byte("noipv6\n")) || !bytes.Contains(opts, []byte("noccp\n")) || !bytes.Contains(opts, []byte("lcp-echo-interval 30\n")) || !bytes.Contains(opts, []byte("lcp-echo-failure 5\n")) || bytes.Contains(opts, []byte("require-chap")) {
+		t.Fatal("product ppp options")
 	}
 	if bytes.Contains(body, []byte("443")) || bytes.Contains(ProductPPPOptions(), []byte("443")) || bytes.Contains(body, []byte("debug")) {
 		t.Fatal("product config opened another port")
@@ -80,7 +84,7 @@ func TestStaleCallIsTheRemovedLogin(t *testing.T) {
 	if _, ok = pidLine([]byte("1\n")); ok {
 		t.Fatal("pid 1 was accepted")
 	}
-	live := []string{"/usr/sbin/pppd", "/dev/pts/0", "passive", "nodetach", "10.77.32.1:10.77.32.2", "refuse-pap", "auth", "require-chap", "name", "apadana", "file", "/var/lib/apadana/l2tp/options.xl2tpd"}
+	live := []string{"/usr/sbin/pppd", "/dev/pts/0", "passive", "nodetach", "10.77.32.1:10.77.32.2", "refuse-pap", "auth", "name", "apadana", "file", "/var/lib/apadana/l2tp/options.xl2tpd"}
 	if !pppdCommandAccepted(live) {
 		t.Fatal("the product pppd was rejected")
 	}

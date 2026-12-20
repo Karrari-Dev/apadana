@@ -221,7 +221,11 @@ func (s *Service) desiredAccount(ctx context.Context, tx pgx.Tx, nodeID int64, n
 	}
 	elsewhere += sessioncount.Published(name)
 	item := nodesvc.DesiredAccount{Username: name, ResourceID: resource, Open: active && !closed, WireGuardProfiles: profiles, SessionsElsewhere: elsewhere, VolumeRemaining: remainingBytes(policy.VolumeBytes, view.Used), ExpiryUnix: view.Expiry}
-	if policy.SpeedKbps != nil && *policy.SpeedKbps > 0 {
+	if override, err := s.effectiveSpeedOverrideTx(ctx, tx, resource); err != nil {
+		return nodesvc.DesiredAccount{}, fmt.Errorf("tiered_speed: %w", err)
+	} else if override != nil {
+		item.SpeedKbps = *override
+	} else if policy.SpeedKbps != nil && *policy.SpeedKbps > 0 {
 		item.SpeedKbps = *policy.SpeedKbps
 	}
 	item.ConnectionMode = policy.ConnectionMode

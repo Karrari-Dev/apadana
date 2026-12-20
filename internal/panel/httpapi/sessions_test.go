@@ -181,3 +181,30 @@ func TestResellerSessionCookieIsSeparate(t *testing.T) {
 		t.Fatal("session admission ignored the host")
 	}
 }
+
+func TestCustomAdminDomainKeepsAdminCookies(t *testing.T) {
+	SetExtraLoginOrigin(func(value string) bool {
+		return value == "http://ir-srv.example.com:8443" || value == "http://shop.example.test:9443"
+	})
+	SetLoginAdmit(func(host, role string, id int64) bool {
+		if host == "ir-srv.example.com:8443" {
+			return role == "admin"
+		}
+		if host == "shop.example.test:9443" {
+			return role == "reseller" && id == 9
+		}
+		return false
+	})
+	t.Cleanup(func() {
+		SetExtraLoginOrigin(nil)
+		SetLoginAdmit(nil)
+	})
+	sName, cName := authCookieNames("ir-srv.example.com:8443")
+	if sName != "apadana_session" || cName != "apadana_csrf" {
+		t.Fatalf("admin custom domain got wrong cookies: %s, %s", sName, cName)
+	}
+	rsName, rcName := authCookieNames("shop.example.test:9443")
+	if rsName != "apadana_reseller_session" || rcName != "apadana_reseller_csrf" {
+		t.Fatalf("reseller domain got wrong cookies: %s, %s", rsName, rcName)
+	}
+}

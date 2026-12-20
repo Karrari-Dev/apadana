@@ -290,14 +290,35 @@ func killSession(ctx context.Context, protocol, username, id string) error {
 }
 
 func killOpenVPN(ctx context.Context, username, id string) error {
-	body, _ := os.ReadFile(filepath.Join(stateDir, "openvpn", "status.log"))
-	line, ok := openVPNKillLine(string(body), id, username)
-	if !ok {
-		return errString("node command failed")
+	targets := []struct {
+		status, sock string
+		optional     bool
+	}{
+		{filepath.Join(stateDir, "openvpn", "status.log"), filepath.Join(stateDir, "openvpn", "mgmt"), false},
+		{filepath.Join(stateDir, "openvpn", "status-tcp.log"), filepath.Join(stateDir, "openvpn", "mgmt-tcp"), true},
 	}
-	sent, dialed := managementLine(line)
-	if sent || (dialed && strings.HasPrefix(line, "kill ")) {
-		markOpenVPNGone(ctx, openVPNKilled(string(body), id, username))
+	anyOK := false
+	for _, target := range targets {
+		if target.optional {
+			if _, statErr := os.Stat(target.sock); statErr != nil {
+				continue
+			}
+		}
+		body, _ := os.ReadFile(target.status)
+		line, ok := openVPNKillLine(string(body), id, username)
+		if !ok {
+			continue
+		}
+		sent, dialed := managementLineAt(target.sock, line)
+		if sent || (dialed && strings.HasPrefix(line, "kill ")) {
+			markOpenVPNGone(ctx, openVPNKilled(string(body), id, username))
+			anyOK = true
+			if id != "" {
+				return nil
+			}
+		}
+	}
+	if anyOK {
 		return nil
 	}
 	return errString("node command failed")
@@ -322,7 +343,11 @@ func markOpenVPNGone(ctx context.Context, killed []killedOpenVPN) {
 }
 
 func managementLine(line string) (bool, bool) {
-	conn, err := net.DialTimeout("unix", filepath.Join(stateDir, "openvpn", "mgmt"), 2*time.Second)
+	return managementLineAt(filepath.Join(stateDir, "openvpn", "mgmt"), line)
+}
+
+func managementLineAt(sock, line string) (bool, bool) {
+	conn, err := net.DialTimeout("unix", sock, 2*time.Second)
 	if err != nil {
 		return false, false
 	}

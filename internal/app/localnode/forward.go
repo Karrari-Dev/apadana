@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-var transitPools = []string{vpnpool.PanelOpenVPN.String(), vpnpool.PanelAnyConnect.String(), vpnpool.PanelL2TP.String()}
+var transitPools = []string{vpnpool.PanelOpenVPN.String(), vpnpool.PanelOpenVPNTCP.String(), vpnpool.PanelAnyConnect.String(), vpnpool.PanelL2TP.String()}
 
 func transitProgram(egress string) (string, bool) {
 	if !validEgress(egress) {
@@ -32,7 +32,7 @@ func transitReady(list, egress string) bool {
 }
 
 func validEgress(name string) bool {
-	if len(name) < 2 || len(name) > 15 || name == "lo" || name == "apovpn0" || name == "apocs0" || name == "apdwg0" {
+	if len(name) < 2 || len(name) > 15 || name == "lo" || name == "apovpn0" || name == "apovpn1" || name == "apocs0" || name == "apdwg0" {
 		return false
 	}
 	for i := 0; i < len(name); i++ {

@@ -21,7 +21,7 @@ const badgeVariants = cva(
           "status-badge border-[color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-accent-text",
         gold:
           "status-badge border-[color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-accent-text",
-        muted: "border-[var(--field-bd)] bg-[var(--field)] text-muted-foreground",
+        muted: "status-badge border-[color-mix(in_srgb,var(--muted-foreground)_30%,transparent)] bg-[color-mix(in_srgb,var(--muted-foreground)_14%,transparent)] text-muted-foreground",
       },
     },
     defaultVariants: { variant: "default" },

@@ -7,7 +7,7 @@ const colors: Record<StatusDotVariant, string> = {
   success: "bg-success",
   warning: "bg-warning",
   danger: "bg-destructive",
-  muted: "bg-[var(--check-bd)]",
+  muted: "bg-muted-foreground",
   info: "bg-info",
 };
 

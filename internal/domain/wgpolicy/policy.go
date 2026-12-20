@@ -75,7 +75,7 @@ func New(in Spec) (Snapshot, error) {
 	if s.VolumeBytes != nil && *s.VolumeBytes == 0 {
 		s.VolumeBytes = nil
 	}
-	if s.ConnectionMode != "strict" && s.ConnectionMode != "soft" && s.ConnectionMode != "unlimited" {
+	if s.ConnectionMode != "strict" && s.ConnectionMode != "unlimited" {
 		return Snapshot{}, ErrInvalid
 	}
 	switch s.ExpiryMode {

@@ -426,6 +426,8 @@ func bridgeConnection(parent context.Context, c Config, pool *pgxpool.Pool, box 
 			scope.observe(liveNames, time.Now())
 
 			pass.mark("live")
+			_ = service.ReconcileTieredSpeed(ctx)
+			pass.mark("tiered-speed")
 			openVPNErr := ovpnaccess.EnforceRemote(ctx, pool, func(ctx context.Context, accounts []ovpnaccess.Account) error {
 				cisco := service.CiscoLive()
 				for i := range accounts {

@@ -3,7 +3,9 @@
 package l2tp
 
 import (
+	"bytes"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -13,6 +15,29 @@ func TestPrepareProductRefusesOtherDirectories(t *testing.T) {
 	}
 	if ApplyLogins(t.TempDir(), nil) == nil {
 		t.Fatal("a password file was written outside the product directory")
+	}
+}
+
+func TestSyncProductConfigsRewritesStaleFiles(t *testing.T) {
+	dir := t.TempDir()
+	confPath := filepath.Join(dir, "xl2tpd.conf")
+	optPath := filepath.Join(dir, "options.xl2tpd")
+	if err := os.WriteFile(confPath, []byte("[global]\nport = 1701\n[lns default]\nrequire chap = yes\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(optPath, []byte("auth\nrefuse-pap\nrequire-chap\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := syncProductConfigs(dir); err != nil {
+		t.Fatal(err)
+	}
+	gotConf, err := os.ReadFile(confPath)
+	if err != nil || !bytes.Equal(gotConf, ProductConfig()) {
+		t.Fatal("stale xl2tpd.conf was not rewritten")
+	}
+	gotOpt, err := os.ReadFile(optPath)
+	if err != nil || !bytes.Equal(gotOpt, ProductPPPOptions()) {
+		t.Fatal("stale options.xl2tpd was not rewritten")
 	}
 }
 

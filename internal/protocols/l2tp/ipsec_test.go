@@ -13,8 +13,11 @@ func TestIPsecPlanKeepsTheHostKeySeparate(t *testing.T) {
 		t.Fatal("host key shape")
 	}
 	body := IPsecConfig()
-	if !IPsecConfigAccepted(body) || !bytes.Contains(body, []byte("keyexchange=ikev1\n")) || !bytes.Contains(body, []byte("type=transport\n")) || !bytes.Contains(body, []byte("leftprotoport=17/1701\n")) || bytes.Contains(body, []byte("443")) || bytes.Contains(body, []byte("/etc/ipsec")) {
+	if !IPsecConfigAccepted(body) || !bytes.Contains(body, []byte("conn %default\n")) || !bytes.Contains(body, []byte("conn L2TP-PSK-NAT\n")) || !bytes.Contains(body, []byte("rightsubnet=vhost:%priv\n")) || !bytes.Contains(body, []byte("also=L2TP-PSK-noNAT\n")) || !bytes.Contains(body, []byte("conn L2TP-PSK-noNAT\n")) || !bytes.Contains(body, []byte("pfs=no\n")) || !bytes.Contains(body, []byte("keyexchange=ikev1\n")) || !bytes.Contains(body, []byte("type=transport\n")) || !bytes.Contains(body, []byte("leftprotoport=17/1701\n")) || !bytes.Contains(body, []byte("aes256-sha1-modp2048")) || !bytes.Contains(body, []byte("3des-sha1-modp2048")) || !bytes.Contains(body, []byte("3des-sha1-modp1024!\n")) || !bytes.Contains(body, []byte("esp=aes256-sha256,aes256-sha1,aes128-sha1,3des-sha1!\n")) || bytes.Contains(body, []byte("443")) || bytes.Contains(body, []byte("/etc/ipsec")) {
 		t.Fatal("connection")
+	}
+	if IPsecConfigAccepted([]byte("config setup\n\tuniqueids=never\n\nconn apadana-l2tp\n")) {
+		t.Fatal("stale connection accepted")
 	}
 	secrets, err := IPsecSecrets(psk)
 	if err != nil || !bytes.Contains(secrets, psk) || bytes.Contains(secrets, []byte(userPassword)) || bytes.Contains(secrets, []byte("443")) {

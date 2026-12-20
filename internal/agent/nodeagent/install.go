@@ -24,6 +24,7 @@ func Install(ctx context.Context, args []string, in io.Reader, out io.Writer) er
 	panel := fs.String("panel", "", "")
 	protocols := fs.String("protocols", "", "")
 	ovpn := fs.Int("openvpn-port", 0, "")
+	ovpnTCP := fs.Int("openvpn-tcp-port", 0, "")
 	transport := fs.String("openvpn-transport", "", "")
 	wg := fs.Int("wireguard-port", 0, "")
 	pool := fs.String("wireguard-pool", "", "")
@@ -32,7 +33,7 @@ func Install(ctx context.Context, args []string, in io.Reader, out io.Writer) er
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	cfg := Config{PanelURL: *panel, Protocols: splitList(*protocols), OpenVPNPort: *ovpn, OpenVPNTransport: *transport, WireGuardPort: *wg, WireGuardPool: *pool, AnyConnectPort: *ac, AnyConnectUDP: *acUDP}
+	cfg := Config{PanelURL: *panel, Protocols: splitList(*protocols), OpenVPNPort: *ovpn, OpenVPNTCPPort: *ovpnTCP, OpenVPNTransport: *transport, WireGuardPort: *wg, WireGuardPool: *pool, AnyConnectPort: *ac, AnyConnectUDP: *acUDP}
 	token := os.Getenv("APADANA_ENROLL_TOKEN")
 	if !*nonInteractive {
 		cfg, token = prompt(in, out, cfg, token)
@@ -139,6 +140,7 @@ func Ports(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("ports", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	ovpn := fs.Int("openvpn-port", cfg.OpenVPNPort, "")
+	ovpnTCP := fs.Int("openvpn-tcp-port", cfg.OpenVPNTCPPort, "")
 	transport := fs.String("openvpn-transport", cfg.OpenVPNTransport, "")
 	wg := fs.Int("wireguard-port", cfg.WireGuardPort, "")
 	ac := fs.Int("anyconnect-port", cfg.AnyConnectPort, "")
@@ -146,7 +148,7 @@ func Ports(ctx context.Context, args []string) error {
 	if err = fs.Parse(args); err != nil {
 		return err
 	}
-	cfg.OpenVPNPort, cfg.OpenVPNTransport, cfg.WireGuardPort, cfg.AnyConnectPort, cfg.AnyConnectUDP = *ovpn, *transport, *wg, *ac, *acUDP
+	cfg.OpenVPNPort, cfg.OpenVPNTCPPort, cfg.OpenVPNTransport, cfg.WireGuardPort, cfg.AnyConnectPort, cfg.AnyConnectUDP = *ovpn, *ovpnTCP, *transport, *wg, *ac, *acUDP
 	cfg, err = normalize(cfg)
 	if err != nil {
 		return err

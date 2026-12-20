@@ -390,7 +390,7 @@ func nodeJSON(n nodesvc.Node, usage []nodesvc.Usage) map[string]any {
 		"id": n.ID, "name": n.Name, "region": n.Region, "public_endpoint": n.Address, "agent_endpoint": "",
 		"status": n.Status, "hmac_key_id": "", "last_heartbeat_at": heartbeat, "agent_version": n.AgentVersion,
 		"metrics":      metrics,
-		"openvpn_port": n.OpenVPNPort, "openvpn_transport": n.OpenVPNTransport, "wireguard_port": n.WireGuardPort, "wireguard_pool": n.WireGuardPool,
+		"openvpn_port": n.OpenVPNPort, "openvpn_tcp_port": n.OpenVPNTCPPort, "openvpn_transport": n.OpenVPNTransport, "wireguard_port": n.WireGuardPort, "wireguard_pool": n.WireGuardPool,
 		"anyconnect_port": n.AnyConnectPort, "anyconnect_port_udp": n.AnyConnectUDP,
 		"customer_server_address": n.Address, "effective_customer_server_address": n.Address,
 		"created_at": n.CreatedAt.UTC().Format(time.RFC3339), "updated_at": n.UpdatedAt.UTC().Format(time.RFC3339),
@@ -424,6 +424,7 @@ func (h *remoteHandler) provision(w http.ResponseWriter, r *http.Request) {
 		PublicEndpoint      string   `json:"public_endpoint"`
 		Protocols           []string `json:"protocols"`
 		OpenVPNPort         int      `json:"openvpn_port"`
+		OpenVPNTCPPort      int      `json:"openvpn_tcp_port"`
 		OpenVPNTransport    string   `json:"openvpn_transport"`
 		WireGuardPort       int      `json:"wireguard_port"`
 		AnyConnectPort      int      `json:"anyconnect_port"`
@@ -446,7 +447,7 @@ func (h *remoteHandler) provision(w http.ResponseWriter, r *http.Request) {
 	defer func() { body.SSH.Password = ""; body.SSH.PrivateKey = "" }()
 	job, id, err := h.nodes.StartProvision(r.Context(), nodesvc.Provision{
 		Name: body.Name, Region: body.Region, Address: body.PublicEndpoint, Protocols: body.Protocols,
-		OpenVPNPort: body.OpenVPNPort, OpenVPNTransport: body.OpenVPNTransport, WireGuardPort: body.WireGuardPort,
+		OpenVPNPort: body.OpenVPNPort, OpenVPNTCPPort: body.OpenVPNTCPPort, OpenVPNTransport: body.OpenVPNTransport, WireGuardPort: body.WireGuardPort,
 		AnyConnectPort: body.AnyConnectPort, AnyConnectUDP: body.AnyConnectUDP, PanelURL: body.PanelAPI,
 		AssignExistingUsers: body.AssignExistingUsers,
 		SSH:                 nodesvc.SSH{Host: body.SSH.Host, Port: body.SSH.Port, Username: body.SSH.Username, AuthMethod: body.SSH.AuthMethod, Password: body.SSH.Password, PrivateKey: body.SSH.PrivateKey, Fingerprint: body.SSH.Fingerprint},
@@ -466,6 +467,7 @@ func (h *remoteHandler) manual(w http.ResponseWriter, r *http.Request) {
 		PanelAPI         string   `json:"panel_api_address"`
 		Protocols        []string `json:"protocols"`
 		OpenVPNPort      int      `json:"openvpn_port"`
+		OpenVPNTCPPort   int      `json:"openvpn_tcp_port"`
 		OpenVPNTransport string   `json:"openvpn_transport"`
 		WireGuardPort    int      `json:"wireguard_port"`
 		AnyConnectPort   int      `json:"anyconnect_port"`
@@ -474,7 +476,7 @@ func (h *remoteHandler) manual(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body, 4096) {
 		return
 	}
-	id, token, err := h.nodes.CreateManual(r.Context(), body.Name, body.Region, body.Address, body.PanelAPI, body.Protocols, body.OpenVPNPort, body.OpenVPNTransport, body.WireGuardPort, body.AnyConnectPort, body.AnyConnectUDP)
+	id, token, err := h.nodes.CreateManual(r.Context(), body.Name, body.Region, body.Address, body.PanelAPI, body.Protocols, body.OpenVPNPort, body.OpenVPNTCPPort, body.OpenVPNTransport, body.WireGuardPort, body.AnyConnectPort, body.AnyConnectUDP)
 	if err != nil {
 		writeNodeError(w, err)
 		return
@@ -484,7 +486,7 @@ func (h *remoteHandler) manual(w http.ResponseWriter, r *http.Request) {
 		writeNodeError(w, err)
 		return
 	}
-	command := nodesvc.ManualCommand(node.PanelURL, body.Protocols, body.OpenVPNTransport, body.OpenVPNPort, body.WireGuardPort, body.AnyConnectPort, body.AnyConnectUDP, node.WireGuardPool, token)
+	command := nodesvc.ManualCommand(node.PanelURL, body.Protocols, body.OpenVPNTransport, body.OpenVPNPort, body.OpenVPNTCPPort, body.WireGuardPort, body.AnyConnectPort, body.AnyConnectUDP, node.WireGuardPool, token)
 	writeJSON(w, 201, map[string]any{"node_id": id, "token": token, "pin": h.nodes.Pin(), "command": command})
 }
 
@@ -604,6 +606,7 @@ func (h *remoteHandler) patch(w http.ResponseWriter, r *http.Request, raw string
 	var body struct {
 		Address          *string `json:"customer_server_address"`
 		OpenVPNPort      *int    `json:"openvpn_port"`
+		OpenVPNTCPPort   *int    `json:"openvpn_tcp_port"`
 		OpenVPNTransport string  `json:"openvpn_transport"`
 		WireGuardPort    *int    `json:"wireguard_port"`
 		AnyConnectPort   *int    `json:"anyconnect_port"`
@@ -612,7 +615,7 @@ func (h *remoteHandler) patch(w http.ResponseWriter, r *http.Request, raw string
 	if !decode(w, r, &body, 2048) {
 		return
 	}
-	if err := h.nodes.UpdatePorts(r.Context(), id, body.OpenVPNPort, body.OpenVPNTransport, body.WireGuardPort, body.AnyConnectPort, body.AnyConnectUDP); err != nil {
+	if err := h.nodes.UpdatePorts(r.Context(), id, body.OpenVPNPort, body.OpenVPNTCPPort, body.OpenVPNTransport, body.WireGuardPort, body.AnyConnectPort, body.AnyConnectUDP); err != nil {
 		writeNodeError(w, err)
 		return
 	}
@@ -727,7 +730,7 @@ func (h *remoteHandler) applyProtocol(w http.ResponseWriter, r *http.Request, id
 
 func (h *remoteHandler) finishProtocol(w http.ResponseWriter, r *http.Request, id int64, protocol string, result protocolsettings.Result, change protocolsettings.Change) {
 	if change.Any() {
-		if err := h.nodes.UpdatePorts(r.Context(), id, change.OpenVPN, change.Transport, change.WireGuard, change.AnyConnect, change.AnyConnectUDP); err != nil {
+		if err := h.nodes.UpdatePorts(r.Context(), id, change.OpenVPN, change.OpenVPNTCP, change.Transport, change.WireGuard, change.AnyConnect, change.AnyConnectUDP); err != nil {
 			writeNodeError(w, err)
 			return
 		}
@@ -772,6 +775,9 @@ func endpointFrom(n nodesvc.Node) protocolsettings.Endpoint {
 	ep := protocolsettings.Endpoint{Status: n.Status, Protocols: append([]string(nil), n.Protocols...), OpenVPNTransport: n.OpenVPNTransport, Services: serviceIndex(n.Report), Files: reportFiles(n.Report)}
 	if n.OpenVPNPort != nil {
 		ep.OpenVPNPort = *n.OpenVPNPort
+	}
+	if n.OpenVPNTCPPort != nil {
+		ep.OpenVPNTCPPort = *n.OpenVPNTCPPort
 	}
 	if n.WireGuardPort != nil {
 		ep.WireGuardPort = *n.WireGuardPort

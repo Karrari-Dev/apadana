@@ -909,3 +909,19 @@ func foldEndedSessions(dir, name string, live []usageRow, now time.Time) error {
 	endedSessions.Unlock()
 	return nil
 }
+
+const tcpUsageIDOffset int64 = 50000000
+
+func offsetUsageRows(rows []usageRow, offset int64) []usageRow {
+	if offset == 0 || len(rows) == 0 {
+		return rows
+	}
+	out := make([]usageRow, len(rows))
+	for i, row := range rows {
+		out[i] = row
+		if v, err := strconv.ParseInt(row.id, 10, 64); err == nil && v >= 0 {
+			out[i].id = strconv.FormatInt(v+offset, 10)
+		}
+	}
+	return out
+}

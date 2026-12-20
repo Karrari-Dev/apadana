@@ -16,9 +16,11 @@ import (
 	"time"
 
 	"apadana.local/apadana/internal/domain/accounting"
+	"apadana.local/apadana/internal/domain/clientprofile"
 	wire "apadana.local/apadana/internal/domain/command"
 	"apadana.local/apadana/internal/panel/apikey"
 	"apadana.local/apadana/internal/panel/identity"
+	"apadana.local/apadana/internal/panel/protocolsettings"
 	"apadana.local/apadana/internal/panel/users"
 	"apadana.local/apadana/internal/platform/postgres"
 	"apadana.local/apadana/internal/platform/secretbox"
@@ -444,6 +446,7 @@ type CreateInput struct {
 	AnyConnectPassword []byte
 	L2TPPassword       []byte
 	OwnerID            int64
+	TieredSpeed        *TieredSpeedInput
 }
 type CreateResult struct {
 	Account users.Account
@@ -966,6 +969,9 @@ func (s *Service) Create(ctx context.Context, tokenHash [32]byte, operationID st
 		if _, err = s.saveDesiredPolicy(ctx, tx, plan.After, nil); err != nil {
 			return err
 		}
+		if _, err = s.applyUserTieredSpeedTx(ctx, tx, actor.Role, plan.After, input.TieredSpeed, true); err != nil {
+			return err
+		}
 		if err = s.ensureOpenVPNAccount(ctx, tx, plan.After, input.OpenVPNPassword); err != nil {
 			return err
 		}
@@ -1081,6 +1087,7 @@ func (s *Service) verifyCreateAuditTx(ctx context.Context, tx pgx.Tx, actor int6
 type exportSnapshot struct {
 	account                      users.Account
 	nodeID                       int64
+	nodeName                     string
 	placement                    postgres.WGPlacement
 	iface                        postgres.WGInterface
 	psk, private                 secretbox.Binding
@@ -1175,7 +1182,7 @@ func (s *Service) accountExportSnapshots(ctx context.Context, tx pgx.Tx, account
 		if err != nil {
 			return nil, ErrStorage
 		}
-		snapshots = append(snapshots, exportSnapshot{account: account, nodeID: nodeID, placement: p, iface: iface, psk: psk, private: private, pskEnvelope: pskEnvelope, privateEnvelope: privateEnvelope})
+		snapshots = append(snapshots, exportSnapshot{account: account, nodeID: nodeID, nodeName: l.Name, placement: p, iface: iface, psk: psk, private: private, pskEnvelope: pskEnvelope, privateEnvelope: privateEnvelope})
 	}
 	if len(snapshots) == 0 {
 		return nil, ErrNotReady
@@ -1290,9 +1297,10 @@ func (s *Service) Export(ctx context.Context, tokenHash [32]byte, publicUserID, 
 			return ErrConflict
 		}
 		profiles := make([]ExportProfile, len(current))
+		tpl := protocolsettings.ConfigName("wireguard")
 		for i := range current {
 			text := string(contents[i])
-			name := exportFilename(current[i].account.Username, i, len(current))
+			name := clientprofile.RenderWireGuard(tpl, current[i].account.Username, current[i].nodeName, i+1, len(current))
 			profiles[i] = ExportProfile{Filename: name, Content: text, QRPayload: text}
 		}
 		result = ExportResult{Username: current[0].account.Username, NodeID: publicNodeID, Filename: profiles[0].Filename, Content: profiles[0].Content, QRPayload: profiles[0].QRPayload, Profiles: profiles}

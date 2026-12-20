@@ -33,6 +33,10 @@ const SettingsProtocolsPanel = dynamic(
   () => import("@/components/settings/settings-protocols-panel").then((module) => module.SettingsProtocolsPanel),
   { loading: SettingsPanelFallback },
 );
+const SettingsTieredSpeedPanel = dynamic(
+  () => import("@/components/settings/settings-tiered-speed-panel").then((module) => module.SettingsTieredSpeedPanel),
+  { loading: SettingsPanelFallback },
+);
 const SettingsSubscriptionPanel = dynamic(
   () => import("@/components/settings/settings-subscription-panel").then((module) => module.SettingsSubscriptionPanel),
   { loading: SettingsPanelFallback },
@@ -167,6 +171,7 @@ export default function SettingsPageContent() {
         <TabsList className="flex h-auto w-full flex-wrap gap-1">
           <TabsTrigger value="general">{t("settings.general")}</TabsTrigger>
           <TabsTrigger value="protocols">{t("settings.protocols")}</TabsTrigger>
+          <TabsTrigger value="tiered-speed">{t("settings.tieredSpeed")}</TabsTrigger>
           <TabsTrigger value="subscription">{t("settings.subscription")}</TabsTrigger>
           <TabsTrigger value="ssl">{t("settings.ssl")}</TabsTrigger>
           <TabsTrigger value="authentication">{t("settings.authentication")}</TabsTrigger>
@@ -194,6 +199,10 @@ export default function SettingsPageContent() {
 
         <TabsContent value="protocols" className="mt-4">
           <SettingsProtocolsPanel showTargetSelect />
+        </TabsContent>
+
+        <TabsContent value="tiered-speed" className="mt-4">
+          <SettingsTieredSpeedPanel />
         </TabsContent>
 
         <TabsContent value="subscription" className="mt-4">

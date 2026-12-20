@@ -410,6 +410,71 @@ func serviceConfig(s Settings, dir, script string) string {
 	return body
 }
 
+const (
+	TCPServerConfigFile = "server-tcp.conf"
+	TCPManagementSocket = "mgmt-tcp.sock"
+	TCPDevice           = "apovpn1"
+)
+
+func TCPSettings(port int) Settings {
+	return Settings{
+		Address: "0.0.0.0",
+		Port:    port,
+		Device:  TCPDevice,
+		Network: vpnpool.Network(vpnpool.PanelOpenVPNTCP),
+		Mask:    vpnpool.Mask(vpnpool.PanelOpenVPNTCP),
+	}
+}
+
+func ProductTCPServerLine() string {
+	return "server " + vpnpool.Network(vpnpool.PanelOpenVPNTCP) + " " + vpnpool.Mask(vpnpool.PanelOpenVPNTCP) + "\n"
+}
+
+func DisplayTCPConfig(port int) string {
+	if port < 1 || port > 65535 {
+		port = 41195
+	}
+	dir := "/var/lib/apadana/openvpn"
+	s := TCPSettings(port)
+	body := fmt.Sprintf("local %s\nport %d\nproto tcp\ndev %s\ndev-type tun\ntopology subnet\nserver %s %s\nca %s\ncert %s\nkey %s\ndh none\necdh-curve prime256v1\ndata-ciphers AES-256-GCM\ndata-ciphers-fallback AES-256-GCM\nauth SHA256\ntls-version-min 1.2\nscript-security 2\nverify-client-cert require\nremote-cert-tls client\nauth-user-pass-verify %s via-file\ntmp-dir %s\nmanagement %s unix\n"+ManagedSessionTimers+"persist-key\npersist-tun\nmax-clients %d\nverb 3\n",
+		s.Address, s.Port, s.Device, s.Network, s.Mask, filepath.Join(dir, "ca.crt"), filepath.Join(dir, "server.crt"), filepath.Join(dir, "server.key"), filepath.Join(dir, "auth.sh"), dir, filepath.Join(dir, TCPManagementSocket), vpnpool.MaxClients)
+	body += internetLines()
+	body += "duplicate-cn\nreneg-sec 0\n"
+	body += "client-connect " + filepath.Join(dir, "connect") + "\n"
+	body += "client-disconnect " + filepath.Join(dir, "disconnect") + "\n"
+	return body
+}
+
+func HasTCPConfig(dir string) bool {
+	info, err := os.Stat(filepath.Join(dir, TCPServerConfigFile))
+	return err == nil && info.Mode().IsRegular() && info.Size() > 0
+}
+
+func WriteTCPConfig(dir string, port int) error {
+	abs, err := filepath.Abs(dir)
+	if err != nil || !safePath(abs) || port < 1 || port > 65535 {
+		return ErrInvalid
+	}
+	body := DisplayTCPConfig(port)
+	if abs != "/var/lib/apadana/openvpn" {
+		body = strings.ReplaceAll(body, "/var/lib/apadana/openvpn", abs)
+	}
+	return replacePrivate(filepath.Join(abs, TCPServerConfigFile), []byte(body), 0600)
+}
+
+func RemoveTCPConfig(dir string) error {
+	abs, err := filepath.Abs(dir)
+	if err != nil || !safePath(abs) {
+		return ErrInvalid
+	}
+	err = os.Remove(filepath.Join(abs, TCPServerConfigFile))
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	_ = os.Remove(filepath.Join(abs, TCPManagementSocket))
+	return nil
+}
+
 func DisplayConfig(port int, transport string) string {
 	if port < 1 || port > 65535 {
 		port = 41194

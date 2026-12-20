@@ -1196,3 +1196,11 @@ html.dark .app-shell-glass {
     scroll-behavior: auto !important;
   }
 }
+
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  textarea,
+  select {
+    font-size: max(1rem, 16px);
+  }
+}

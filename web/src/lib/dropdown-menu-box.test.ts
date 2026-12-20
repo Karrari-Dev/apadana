@@ -37,6 +37,7 @@ describe("dropdownMenuLayout", () => {
       phone,
     );
     expect(box.openUp).toBe(false);
+    expect(box.bottom).toBeNull();
     expect(box.top).toBe(168);
     expect(box.maxHeight).toBe(DROPDOWN_MENU_CAP_PX);
     expect(box.minWidth).toBe(358);
@@ -48,6 +49,7 @@ describe("dropdownMenuLayout", () => {
       phone,
     );
     expect(box.openUp).toBe(true);
+    expect(box.bottom).toBe(phone.height - 720 + 4);
     expect(box.top).toBeGreaterThanOrEqual(8);
     expect(box.top + box.maxHeight).toBeLessThanOrEqual(764);
     expect(box.maxHeight).toBeGreaterThanOrEqual(120);

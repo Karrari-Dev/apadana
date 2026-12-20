@@ -1,4 +1,4 @@
-export type ConnectionLimitMode = "strict" | "soft" | "unlimited";
+export type ConnectionLimitMode = "strict" | "unlimited";
 
 export interface AdminProfile {
   id: number;
@@ -50,6 +50,7 @@ export interface User {
   data_limit_bytes: number | null;
   data_limit_mb: number | null;
   speed_limit_kbps: number | null;
+  tiered_speed?: TieredSpeedState | null;
   max_connections: number | null;
   connection_limit_mode: ConnectionLimitMode;
   start_date: string | null;
@@ -97,6 +98,7 @@ export interface UserCreatePayload {
   data_limit_mb?: number | null;
   data_limit_gb?: number | null;
   speed_limit_kbps?: number | null;
+  tiered_speed?: TieredSpeedConfig | null;
   max_connections?: number | null;
   expiry_date?: string | null;
   expiry_type?: "fixed" | "duration_days" | "first_connection" | "none";
@@ -121,6 +123,7 @@ export interface UserUpdatePayload {
   data_limit_mb?: number | null;
   data_limit_gb?: number | null;
   speed_limit_kbps?: number | null;
+  tiered_speed?: TieredSpeedConfig | null;
   max_connections?: number | null;
   expiry_date?: string | null;
   expiry_type?: "fixed" | "duration_days" | "first_connection" | "none";
@@ -286,6 +289,7 @@ export interface Node {
   agent_version?: string | null;
   metrics?: Record<string, unknown>;
   openvpn_port?: number | null;
+  openvpn_tcp_port?: number | null;
   openvpn_transport?: string | null;
   wireguard_port?: number | null;
   anyconnect_port?: number | null;
@@ -318,7 +322,8 @@ export interface NodeUpdatePayload {
   customer_server_address?: string | null;
   public_endpoint?: string;
   openvpn_port?: number;
-  openvpn_transport?: "tcp" | "udp";
+  openvpn_tcp_port?: number;
+  openvpn_transport?: "tcp" | "udp" | "both";
   wireguard_port?: number;
   anyconnect_port?: number;
   anyconnect_port_udp?: number;
@@ -351,7 +356,8 @@ export interface NodeProvisionPayload {
   public_endpoint?: string;
   protocols: NodeProvisionProtocol[];
   openvpn_port?: number;
-  openvpn_transport?: "tcp" | "udp";
+  openvpn_tcp_port?: number;
+  openvpn_transport?: "tcp" | "udp" | "both";
   wireguard_port?: number;
   anyconnect_port?: number;
   anyconnect_port_udp?: number;
@@ -855,6 +861,8 @@ export interface ResellerListItem {
   expires_at?: string | null;
   expired?: boolean;
   speed_limit_kbps?: number | null;
+  allow_tiered_speed?: boolean;
+  tiered_speed?: (TieredSpeedConfig & { preset_name?: string | null }) | null;
   allowed_protocols: string[];
   allowed_node_ids: number[];
   note: string | null;
@@ -898,6 +906,8 @@ export interface ResellerSelfRead {
   expires_at?: string | null;
   expired?: boolean;
   speed_limit_kbps?: number | null;
+  allow_tiered_speed?: boolean;
+  tiered_speed?: (TieredSpeedConfig & { preset_name?: string | null }) | null;
   allowed_protocols: string[];
   allowed_node_ids: number[];
   stats: ResellerStats;
@@ -980,11 +990,13 @@ export interface ProtocolSettingsRead {
   config_path: string;
   config_content: string;
   port: number | null;
+  port_tcp?: number | null;
   applied_port?: number | null;
+  applied_port_tcp?: number | null;
   applied_port_udp?: number | null;
-  applied_transport?: "udp" | "tcp" | null;
+  applied_transport?: "udp" | "tcp" | "both" | null;
   port_udp: number | null;
-  transport: "udp" | "tcp" | null;
+  transport: "udp" | "tcp" | "both" | null;
   ports_readonly: string[];
   secondary_config_path: string | null;
   secondary_config_content: string | null;
@@ -993,6 +1005,8 @@ export interface ProtocolSettingsRead {
   ipsec_psk_configured: boolean;
   can_edit_ipsec_psk: boolean;
   ipsec_psk?: string | null;
+  config_name?: string;
+  can_edit_config_name?: boolean;
 }
 
 export interface ProtocolListResponse {
@@ -1045,4 +1059,47 @@ export interface ApiKeyListResponse {
   grantable_scopes: string[];
   active_count: number;
   max_active: number;
+}
+
+
+export type TieredSpeedMode = "gb" | "percent";
+export type TieredSpeedWindow = "12h" | "24h" | "7d" | "30d" | "total";
+
+export interface SpeedTier {
+  threshold: number;
+  speed_mbps: number;
+}
+
+export interface TieredSpeedConfig {
+  enabled: boolean;
+  preset_id?: number | null;
+  mode: TieredSpeedMode;
+  window: TieredSpeedWindow;
+  tiers: SpeedTier[];
+}
+
+export interface TieredSpeedState extends TieredSpeedConfig {
+  preset_name?: string | null;
+  active_tier_index: number;
+  effective_speed_kbps: number | null;
+  window_used_bytes: number;
+  enforced_by_reseller?: boolean;
+}
+
+export interface SpeedTierPreset {
+  id: number;
+  name: string;
+  mode: TieredSpeedMode;
+  window: TieredSpeedWindow;
+  tiers: SpeedTier[];
+  linked_users_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SpeedTierPresetInput {
+  name: string;
+  mode: TieredSpeedMode;
+  window: TieredSpeedWindow;
+  tiers: SpeedTier[];
 }

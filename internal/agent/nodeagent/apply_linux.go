@@ -3,7 +3,6 @@
 package nodeagent
 
 import (
-	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -21,6 +20,7 @@ import (
 	"time"
 
 	"apadana.local/apadana/internal/domain/vpnpool"
+	"apadana.local/apadana/internal/protocols/l2tp"
 	"apadana.local/apadana/internal/protocols/openvpn"
 )
 
@@ -85,7 +85,7 @@ func packages(ctx context.Context, cfg Config) error {
 		names = append(names, "ocserv")
 	}
 	if cfg.selected("l2tp") {
-		names = append(names, "xl2tpd", "strongswan-starter")
+		names = append(names, "xl2tpd", "strongswan-starter", "libstrongswan-standard-plugins", "libcharon-extra-plugins")
 	}
 	if len(names) == 0 {
 		return errString("a protocol is required")
@@ -188,7 +188,21 @@ func writeOpenVPN(cfg Config) error {
 	if err := os.WriteFile(filepath.Join(dir, "disconnect.sh"), []byte(nodeOpenVPNDisconnect), 0700); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "server.conf"), []byte(openVPNServerConfig(cfg.OpenVPNPort, proto, dir)), 0600)
+	if err := os.WriteFile(filepath.Join(dir, "server.conf"), []byte(openVPNServerConfig(cfg.OpenVPNPort, proto, dir)), 0600); err != nil {
+		return err
+	}
+	tcpPath := filepath.Join(dir, "server-tcp.conf")
+	if cfg.OpenVPNTransport == "both" {
+		tcpPort := cfg.OpenVPNTCPPort
+		if tcpPort < 1 {
+			tcpPort = 1195
+		}
+		return os.WriteFile(tcpPath, []byte(openVPNTCPServerConfig(tcpPort, dir)), 0600)
+	}
+	_ = os.Remove(tcpPath)
+	_ = os.Remove(filepath.Join(dir, "status-tcp.log"))
+	_ = os.Remove(filepath.Join(dir, "mgmt-tcp"))
+	return nil
 }
 
 func writeOcserv(cfg Config) error {
@@ -219,11 +233,11 @@ func writeL2TP(cfg Config) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	conf := "[global]\nport = 1701\naccess control = no\n\n[lns default]\nip range = " + vpnpool.FirstClient(vpnpool.NodeL2TP).String() + "-" + vpnpool.LastClient(vpnpool.NodeL2TP).String() + "\nlocal ip = " + vpnpool.Gateway(vpnpool.NodeL2TP).String() + "\nrequire chap = yes\nrefuse pap = yes\nrequire authentication = yes\nname = apadana\npppoptfile = " + filepath.Join(dir, "options.xl2tpd") + "\nlength bit = yes\n"
+	conf := "[global]\nport = 1701\nlisten-addr = 0.0.0.0\nforce userspace = yes\naccess control = no\n\n[lns default]\nip range = " + vpnpool.FirstClient(vpnpool.NodeL2TP).String() + "-" + vpnpool.LastClient(vpnpool.NodeL2TP).String() + "\nlocal ip = " + vpnpool.Gateway(vpnpool.NodeL2TP).String() + "\nrefuse pap = yes\nrequire authentication = yes\nname = apadana\npppoptfile = " + filepath.Join(dir, "options.xl2tpd") + "\nlength bit = yes\n"
 	if err := writeNodeSessionScripts(); err != nil {
 		return err
 	}
-	options := "auth\nrefuse-pap\nrequire-chap\nmtu 1400\nmru 1400\nnodefaultroute\nnoipdefault\nnobsdcomp\nnovj\nip-up-script " + filepath.Join(dir, "session-up") + "\nip-down-script " + filepath.Join(dir, "session-down") + "\n"
+	options := "require-mschap-v2\nauth\nrefuse-pap\nrefuse-eap\nrefuse-mschap\nms-dns 8.8.8.8\nms-dns 1.1.1.1\nnoipv6\nmtu 1400\nmru 1400\nnodefaultroute\nnoipdefault\nnobsdcomp\nnovj\nnovjccomp\nnopcomp\nnoaccomp\nnoccp\nlcp-echo-interval 30\nlcp-echo-failure 5\nip-up-script " + filepath.Join(dir, "session-up") + "\nip-down-script " + filepath.Join(dir, "session-down") + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "xl2tpd.conf"), []byte(conf), 0600); err != nil {
 		return err
 	}
@@ -454,6 +468,16 @@ func writeUnits(cfg Config) error {
 		if err := os.WriteFile(filepath.Join(stateDir, "openvpn-start.sh"), []byte("#!/bin/sh\nset -eu\nexec \"$(command -v openvpn)\" --config /var/lib/apadana/node/openvpn/server.conf\n"), 0700); err != nil {
 			return err
 		}
+		if cfg.OpenVPNTransport == "both" {
+			if err := os.WriteFile(filepath.Join(stateDir, "openvpn-tcp-start.sh"), []byte("#!/bin/sh\nset -eu\nexec \"$(command -v openvpn)\" --config /var/lib/apadana/node/openvpn/server-tcp.conf\n"), 0700); err != nil {
+				return err
+			}
+		} else {
+			_ = exec.Command("systemctl", "disable", "--now", "apadana-node-openvpn-tcp.service").Run()
+			_ = os.Remove("/etc/systemd/system/apadana-node-openvpn-tcp.service")
+			_ = os.Remove(filepath.Join(stateDir, "openvpn-tcp-start.sh"))
+			_ = exec.Command("ip", "link", "delete", "dev", "apnodeov1").Run()
+		}
 	}
 	if cfg.selected("anyconnect") {
 		if err := os.WriteFile(filepath.Join(stateDir, "ocserv-start.sh"), []byte("#!/bin/sh\nset -eu\nexec \"$(command -v ocserv)\" --foreground --config /var/lib/apadana/node/ocserv/ocserv.conf\n"), 0700); err != nil {
@@ -480,6 +504,9 @@ func listenerUnits(cfg Config) []string {
 	}
 	if cfg.selected("openvpn") {
 		out = append(out, "apadana-node-openvpn.service")
+		if cfg.OpenVPNTransport == "both" {
+			out = append(out, "apadana-node-openvpn-tcp.service")
+		}
 	}
 	if cfg.selected("anyconnect") {
 		out = append(out, "apadana-node-ocserv.service")
@@ -561,7 +588,7 @@ func Remove(ctx context.Context) error {
 	if panelHost() {
 		return errString("this server is the panel")
 	}
-	units := []string{"apadana-agent.service", "apadana-node-wg.service", "apadana-node-openvpn.service", "apadana-node-ocserv.service", "apadana-node-l2tp.service", "apadana-node-ipsec.service"}
+	units := []string{"apadana-agent.service", "apadana-node-wg.service", "apadana-node-openvpn.service", "apadana-node-openvpn-tcp.service", "apadana-node-ocserv.service", "apadana-node-l2tp.service", "apadana-node-ipsec.service"}
 	for _, unit := range units {
 		_ = run(ctx, "systemctl", "disable", "--now", unit)
 		_ = os.Remove("/etc/systemd/system/" + unit)
@@ -595,7 +622,7 @@ func l2tpReady() bool {
 		return false
 	}
 	body, err := os.ReadFile(nodeIPsecConfPath)
-	if err != nil || !bytes.Contains(body, []byte("conn apadana-l2tp\n")) {
+	if err != nil || !l2tp.IPsecConfigAccepted(body) {
 		return false
 	}
 	stroke, err := os.ReadFile(nodeStrokePath)
@@ -612,8 +639,14 @@ func waitListeners(cfg Config) error {
 		if cfg.selected("wireguard") && !listening("udp", cfg.WireGuardPort) {
 			ok = false
 		}
-		if cfg.selected("openvpn") && !listening(cfg.OpenVPNTransport, cfg.OpenVPNPort) {
-			ok = false
+		if cfg.selected("openvpn") {
+			if cfg.OpenVPNTransport == "both" {
+				if !listening("udp", cfg.OpenVPNPort) || !listening("tcp", cfg.OpenVPNTCPPort) {
+					ok = false
+				}
+			} else if !listening(cfg.OpenVPNTransport, cfg.OpenVPNPort) {
+				ok = false
+			}
 		}
 		if cfg.selected("anyconnect") && (!listening("tcp", cfg.AnyConnectPort) || !listening("udp", cfg.AnyConnectUDP)) {
 			ok = false

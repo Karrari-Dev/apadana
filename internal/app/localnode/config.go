@@ -12,11 +12,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"apadana.local/apadana"
 	"apadana.local/apadana/internal/agent/wireguardexec"
 	"apadana.local/apadana/internal/platform/wgnative"
 )
 
-const Version = "1.0.1"
+var Version = apadana.ReleaseVersion()
 const maxConfigBytes = 64 << 10
 
 var (

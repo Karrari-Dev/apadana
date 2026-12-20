@@ -77,7 +77,7 @@ func (h *subscriptionHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		writeError(w, 405, "method not allowed")
 		return
 	}
-	nodeID, nodeSet, err := subscriptionNodeQuery(kind, r.URL.RawQuery)
+	nodeID, nodeSet, requestedTransport, err := subscriptionNodeQuery(kind, r.URL.RawQuery)
 	if err != nil {
 		writeError(w, 404, "not found")
 		return
@@ -140,7 +140,7 @@ func (h *subscriptionHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		h.applyPortalAppearance(ctx, page.OwnerID, &body)
 		writeSubscriptionJSON(w, 200, body)
 	case "openvpn":
-		file, err := h.service.SubscriptionOpenVPN(ctx, token, nodeID, nodeSet)
+		file, err := h.service.SubscriptionOpenVPNTransport(ctx, token, nodeID, nodeSet, requestedTransport)
 		if err != nil {
 			writeSubscriptionFailure(w, err)
 			return
@@ -257,43 +257,62 @@ func subscriptionToken(text string) bool {
 	return zero != 0
 }
 
-func subscriptionNodeQuery(kind, raw string) (int64, bool, error) {
+func subscriptionNodeQuery(kind, raw string) (int64, bool, string, error) {
 	if kind == "logo" {
 		if raw == "" {
-			return 0, false, nil
+			return 0, false, "", nil
 		}
 		query, err := url.ParseQuery(raw)
 		if err != nil || len(query) != 1 || len(query["v"]) != 1 {
-			return 0, false, errSubscriptionQuery
+			return 0, false, "", errSubscriptionQuery
 		}
 		value := query["v"][0]
 		if value == "" || len(value) > 64 || strings.ContainsAny(value, "/\\") {
-			return 0, false, errSubscriptionQuery
+			return 0, false, "", errSubscriptionQuery
 		}
-		return 0, false, nil
+		return 0, false, "", nil
 	}
 	if kind != "openvpn" && kind != "wireguard" && kind != "anyconnect" && kind != "l2tp" {
 		if raw != "" {
-			return 0, false, errSubscriptionQuery
+			return 0, false, "", errSubscriptionQuery
 		}
-		return 0, false, nil
+		return 0, false, "", nil
 	}
 	if raw == "" {
-		return 0, false, nil
+		return 0, false, "", nil
 	}
 	query, err := url.ParseQuery(raw)
-	if err != nil || len(query) != 1 {
-		return 0, false, errSubscriptionQuery
+	if err != nil {
+		return 0, false, "", errSubscriptionQuery
 	}
-	values, found := query["node_id"]
-	if !found || len(values) != 1 {
-		return 0, false, errSubscriptionQuery
+	var id int64
+	nodeSet := false
+	transport := ""
+	for k, vals := range query {
+		if len(vals) != 1 {
+			return 0, false, "", errSubscriptionQuery
+		}
+		switch k {
+		case "node_id":
+			parsed, ok := exportPublicID(vals[0])
+			if !ok {
+				return 0, false, "", errSubscriptionQuery
+			}
+			id, nodeSet = parsed, true
+		case "transport":
+			if kind != "openvpn" {
+				return 0, false, "", errSubscriptionQuery
+			}
+			v := strings.ToLower(strings.TrimSpace(vals[0]))
+			if v != "udp" && v != "tcp" {
+				return 0, false, "", errSubscriptionQuery
+			}
+			transport = v
+		default:
+			return 0, false, "", errSubscriptionQuery
+		}
 	}
-	id, ok := exportPublicID(values[0])
-	if !ok {
-		return 0, false, errSubscriptionQuery
-	}
-	return id, true, nil
+	return id, nodeSet, transport, nil
 }
 
 type subscriptionLinkDTO struct {
@@ -360,9 +379,10 @@ type subscriptionPortalDTO struct {
 }
 
 type subscriptionNodeDTO struct {
-	ID      int64  `json:"id"`
-	Name    string `json:"name"`
-	Address string `json:"server_address"`
+	ID               int64  `json:"id"`
+	Name             string `json:"name"`
+	Address          string `json:"server_address"`
+	OpenVPNTransport string `json:"openvpn_transport,omitempty"`
 }
 
 type subscriptionProtocolDTO struct {
@@ -441,7 +461,7 @@ func newSubscriptionPortal(page wgservice.SubscriptionPage) subscriptionPortalDT
 	}
 	nodes := make([]subscriptionNodeDTO, 0, len(page.Nodes))
 	for _, node := range page.Nodes {
-		nodes = append(nodes, subscriptionNodeDTO{ID: node.ID, Name: node.Name, Address: node.Address})
+		nodes = append(nodes, subscriptionNodeDTO{ID: node.ID, Name: node.Name, Address: node.Address, OpenVPNTransport: node.OpenVPNTransport})
 	}
 	protocols := make([]subscriptionProtocolDTO, 0, len(page.Protocols))
 	for _, item := range page.Protocols {

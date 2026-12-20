@@ -290,6 +290,7 @@ function ProtocolCard({
   const [openFile, setOpenFile] = useState<string | null>(null);
   const [wg, setWg] = useState<WireGuardConfigExport | null>(null);
   const [ovpn, setOvpn] = useState<OpenVpnConfigExport | null>(null);
+  const [ovpnTcp, setOvpnTcp] = useState<OpenVpnConfigExport | null>(null);
   const [ac, setAc] = useState<AnyConnectConfigExport | null>(null);
   const [l2tp, setL2tp] = useState<L2tpConfigExport | null>(null);
   const loadingRef = useRef(false);
@@ -304,6 +305,7 @@ function ProtocolCard({
     if (loadingRef.current || !portal.downloads_allowed) return;
     setWg(null);
     setOvpn(null);
+    setOvpnTcp(null);
     setAc(null);
     setL2tp(null);
     loadingRef.current = true;
@@ -316,6 +318,14 @@ function ProtocolCard({
       } else if (protocol.protocol === "openvpn") {
         const data = await subscriptionPublicApi.exportOpenVpn(token, node);
         if (currentRef.current) setOvpn(data);
+        if (data.filename.toLowerCase().endsWith("-udp.ovpn")) {
+          try {
+            const tcpData = await subscriptionPublicApi.exportOpenVpn(token, node, "tcp");
+            if (currentRef.current) setOvpnTcp(tcpData);
+          } catch {
+            if (currentRef.current) setOvpnTcp(null);
+          }
+        }
       } else if (protocol.protocol === "anyconnect") {
         const data = await subscriptionPublicApi.exportAnyConnect(token, node);
         if (currentRef.current) setAc(data);
@@ -467,6 +477,22 @@ function ProtocolCard({
                   {t("subscription.downloadNamed", { filename: resolveFilename(ovpn.filename, ".ovpn") })}
                 </span>
               </Button>
+              {ovpnTcp ? (
+                <Button
+                  variant="outline"
+                  className="w-full min-w-0"
+                  disabled={downloading}
+                  onClick={() => {
+                    downloadText(resolveFilename(ovpnTcp.filename || portal.username, ".ovpn"), ovpnTcp.content);
+                    toast.success(t("subscription.toasts.downloaded"));
+                  }}
+                >
+                  <Download className="h-4 w-4 shrink-0" />
+                  <span className="min-w-0 truncate">
+                    {t("subscription.downloadNamed", { filename: resolveFilename(ovpnTcp.filename, ".ovpn") })}
+                  </span>
+                </Button>
+              ) : null}
             </div>
           ) : null}
 

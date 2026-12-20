@@ -135,6 +135,22 @@ function ProtocolPanel({
     retryDelay: (attemptIndex) => Math.min(1000 * (attemptIndex + 1), 3000),
   });
 
+  const openvpnDualEnabled =
+    exportEnabled &&
+    protocol.key === "openvpn" &&
+    exportQuery.data?.kind === "file" &&
+    exportQuery.data.filename.toLowerCase().endsWith("-udp.ovpn");
+  const tcpExportQuery = useQuery({
+    queryKey: [...exportQueryKey(user.id, protocol.key, nodeId), "tcp"],
+    queryFn: () => usersApi.exportOpenVpn(user.id, nodeId, "tcp"),
+    enabled: openvpnDualEnabled,
+    staleTime: QUERY_STALE_MS,
+    gcTime: 300_000,
+    refetchOnMount: active ? "always" : false,
+    retry: false,
+  });
+  const tcpData = openvpnDualEnabled ? tcpExportQuery.data ?? null : null;
+
   const {
     data: exportData,
     error: exportErr,
@@ -261,6 +277,7 @@ function ProtocolPanel({
 
   if (protocol.key === "openvpn") {
     const filename = data.filename.endsWith(".ovpn") ? data.filename : `${user.username}.ovpn`;
+    const tcpFilename = tcpData?.filename.endsWith(".ovpn") ? tcpData.filename : `${user.username}-tcp.ovpn`;
     return (
       <div className={styles.protocolExportBody}>
         <p className="text-sm text-muted-foreground">{t("users.exportModal.openvpnHint")}</p>
@@ -268,10 +285,26 @@ function ProtocolPanel({
           <CredentialRow label={t("users.exportModal.username")} value={user.username} copiedLabel={copiedNamed(t("users.exportModal.username"))} />
           <CredentialRow label={t("users.exportModal.password")} value={data.password} copiedLabel={copiedNamed(t("users.exportModal.password"))} />
         </div>
-        <Button className="w-full sm:w-auto" onClick={handleFileDownload}>
-          <Download className="h-4 w-4" />
-          {t("users.exportModal.downloadFile", { filename })}
-        </Button>
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+          <Button className="w-full sm:w-auto" data-openvpn-export-transport="udp" onClick={handleFileDownload}>
+            <Download className="h-4 w-4" />
+            {t("users.exportModal.downloadFile", { filename })}
+          </Button>
+          {tcpData ? (
+            <Button
+              className="w-full sm:w-auto"
+              variant="outline"
+              data-openvpn-export-transport="tcp"
+              onClick={() => {
+                downloadText(tcpFilename, tcpData.content);
+                toast.success(t("users.exportModal.configDownloaded", { protocol: fullLabel }));
+              }}
+            >
+              <Download className="h-4 w-4" />
+              {t("users.exportModal.downloadFile", { filename: tcpFilename })}
+            </Button>
+          ) : null}
+        </div>
       </div>
     );
   }
@@ -412,7 +445,7 @@ export function UnifiedExportModal({ user, open, onOpenChange }: UnifiedExportMo
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent initialFocus="content" data-users-modal="export" className={`apd-neo-tokens ${shellStyles.dialog} ${styles.dialog}`}>
+      <DialogContent initialFocus="content" data-users-modal="export" className={`apd-neo-tokens min-h-0 overflow-hidden ${shellStyles.dialog} ${styles.dialog}`}>
         <DialogHeader className={styles.dialogHeader}>
           <DialogTitle>
             {t("users.export")} — <span className="user-name">{user.username}</span>

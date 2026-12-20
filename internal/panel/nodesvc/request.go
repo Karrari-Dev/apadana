@@ -13,6 +13,7 @@ import (
 
 const (
 	DefaultOpenVPNPort    = 1194
+	DefaultOpenVPNTCPPort = 1195
 	DefaultWireGuardPort  = 51821
 	DefaultAnyConnectPort = 4443
 	EnrollmentTTL         = 30 * time.Minute
@@ -48,6 +49,7 @@ type Provision struct {
 	Address             string
 	Protocols           []string
 	OpenVPNPort         int
+	OpenVPNTCPPort      int
 	OpenVPNTransport    string
 	WireGuardPort       int
 	WireGuardPool       string
@@ -97,6 +99,9 @@ func NormalizeProvision(p Provision) (Provision, error) {
 	if p.OpenVPNTransport == "" {
 		p.OpenVPNTransport = "udp"
 	}
+	if p.OpenVPNTransport == "both" && p.OpenVPNTCPPort == 0 {
+		p.OpenVPNTCPPort = DefaultOpenVPNTCPPort
+	}
 	if p.WireGuardPort == 0 {
 		p.WireGuardPort = DefaultWireGuardPort
 	}
@@ -123,11 +128,14 @@ func NormalizeProvision(p Provision) (Provision, error) {
 	if !validPanelURL(p.PanelURL) {
 		return Provision{}, ErrPanel
 	}
-	if p.Name == "" || len(p.Name) > 96 || p.Region == "" || len(p.Region) > 64 || p.SSH.Host == "" || len(p.SSH.Host) > 255 || p.SSH.Port < 1 || p.SSH.Port > 65535 || p.SSH.Username == "" || len(p.SSH.Username) > 64 || len(p.Protocols) == 0 || p.OpenVPNTransport != "udp" && p.OpenVPNTransport != "tcp" || !validPort(p.OpenVPNPort) || !validPort(p.WireGuardPort) || !validPort(p.AnyConnectPort) || !validPort(p.AnyConnectUDP) || p.SSH.Fingerprint == "" {
+	if p.Name == "" || len(p.Name) > 96 || p.Region == "" || len(p.Region) > 64 || p.SSH.Host == "" || len(p.SSH.Host) > 255 || p.SSH.Port < 1 || p.SSH.Port > 65535 || p.SSH.Username == "" || len(p.SSH.Username) > 64 || len(p.Protocols) == 0 || p.OpenVPNTransport != "udp" && p.OpenVPNTransport != "tcp" && p.OpenVPNTransport != "both" || !validPort(p.OpenVPNPort) || (p.OpenVPNTransport == "both" && !validPort(p.OpenVPNTCPPort)) || !validPort(p.WireGuardPort) || !validPort(p.AnyConnectPort) || !validPort(p.AnyConnectUDP) || p.SSH.Fingerprint == "" {
 		return Provision{}, ErrInvalid
 	}
 	if !seen["openvpn"] {
 		p.OpenVPNPort = 0
+		p.OpenVPNTCPPort = 0
+	} else if p.OpenVPNTransport != "both" {
+		p.OpenVPNTCPPort = 0
 	}
 	if !seen["wireguard"] {
 		p.WireGuardPort = 0

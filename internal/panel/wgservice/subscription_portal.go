@@ -8,6 +8,7 @@ import (
 
 	"apadana.local/apadana/internal/domain/clientprofile"
 	"apadana.local/apadana/internal/domain/command"
+	"apadana.local/apadana/internal/panel/protocolsettings"
 	"apadana.local/apadana/internal/panel/users"
 	"apadana.local/apadana/internal/protocols/l2tp"
 	"apadana.local/apadana/internal/protocols/sessionview"
@@ -52,8 +53,14 @@ func (s *Service) assemblePortal(ctx context.Context, tx pgx.Tx, account users.A
 	}
 	for _, item := range portalProtocolList(account) {
 		seat := seats[item.protocol]
+		filename := account.Username + item.file
+		if item.protocol == "openvpn" {
+			filename = clientprofile.RenderOpenVPN(protocolsettings.ConfigName("openvpn"), account.Username, page.NodeName)
+		} else if item.protocol == "wireguard" {
+			filename = clientprofile.RenderWireGuard(protocolsettings.ConfigName("wireguard"), account.Username, page.NodeName, 1, 1)
+		}
 		row := SubscriptionProtocol{
-			Protocol: item.protocol, Label: item.label, Filename: account.Username + item.file,
+			Protocol: item.protocol, Label: item.label, Filename: filename,
 			Downloadable: downloads && len(nodes) > 0 && (item.protocol == "openvpn" || item.protocol == "wireguard"),
 			Sessions:     seat.sessions, Online: seat.sessions > 0,
 		}
@@ -345,7 +352,7 @@ func (s *Service) subscriptionNodes(ctx context.Context, tx pgx.Tx, account user
 	if len(account.NodeIDs) == 0 {
 		return []SubscriptionNode{}, nil
 	}
-	rows, err := tx.Query(ctx, `SELECT l.id, l.name, l.node_id::text, COALESCE((SELECT i.endpoint FROM wireguard_interfaces i WHERE i.node_id=l.node_id ORDER BY i.id LIMIT 1), '') FROM user_locations l WHERE l.node_id = ANY($1::uuid[]) ORDER BY l.is_main DESC, l.id`, account.NodeIDs)
+	rows, err := tx.Query(ctx, `SELECT l.id, l.name, l.node_id::text, COALESCE((SELECT i.endpoint FROM wireguard_interfaces i WHERE i.node_id=l.node_id ORDER BY i.id LIMIT 1), ''), COALESCE(rn.openvpn_transport, '') FROM user_locations l LEFT JOIN remote_nodes rn ON rn.id = l.id WHERE l.node_id = ANY($1::uuid[]) ORDER BY l.is_main DESC, l.id`, account.NodeIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -354,7 +361,7 @@ func (s *Service) subscriptionNodes(ctx context.Context, tx pgx.Tx, account user
 	for rows.Next() {
 		var node SubscriptionNode
 		var endpoint string
-		if err = rows.Scan(&node.ID, &node.Name, &node.Node, &endpoint); err != nil {
+		if err = rows.Scan(&node.ID, &node.Name, &node.Node, &endpoint, &node.OpenVPNTransport); err != nil {
 			return nil, err
 		}
 		if node.ID < 1 || !command.ValidID(node.Node) {
@@ -364,6 +371,11 @@ func (s *Service) subscriptionNodes(ctx context.Context, tx pgx.Tx, account user
 			if host, hostErr := openVPNClientHost(endpoint); hostErr == nil {
 				node.Address = host
 			}
+		}
+		if node.ID == 1 {
+			node.OpenVPNTransport = localOpenVPNTransport()
+		} else if node.OpenVPNTransport == "" {
+			node.OpenVPNTransport = "udp"
 		}
 		out = append(out, node)
 	}
@@ -395,31 +407,31 @@ func (s *Service) portalNode(ctx context.Context, tx pgx.Tx, account users.Accou
 	return 0, ErrNotFound
 }
 
-func (s *Service) openVPNLocation(ctx context.Context, tx pgx.Tx, account users.Account, node string, requested int64) (int64, string, error) {
+func (s *Service) openVPNLocation(ctx context.Context, tx pgx.Tx, account users.Account, node string, requested int64) (int64, string, string, error) {
 	if !contains(account.NodeIDs, node) || !command.ValidID(node) {
-		return 0, "", ErrNotFound
+		return 0, "", "", ErrNotFound
 	}
 	iface, ok := s.interfaces[node]
 	if !ok || !command.ValidID(iface) {
-		return 0, "", ErrStorage
+		return 0, "", "", ErrStorage
 	}
 	var id int64
-	var endpoint string
-	err := tx.QueryRow(ctx, `SELECT l.id, i.endpoint FROM user_locations l JOIN wireguard_interfaces i ON i.node_id = l.node_id AND i.id = $2 WHERE l.node_id = $1`, node, iface).Scan(&id, &endpoint)
+	var name, endpoint string
+	err := tx.QueryRow(ctx, `SELECT l.id, l.name, i.endpoint FROM user_locations l JOIN wireguard_interfaces i ON i.node_id = l.node_id AND i.id = $2 WHERE l.node_id = $1`, node, iface).Scan(&id, &name, &endpoint)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, "", ErrStorage
+		return 0, "", "", ErrStorage
 	}
 	if err != nil {
-		return 0, "", err
+		return 0, "", "", err
 	}
 	host, err := openVPNClientHost(endpoint)
 	if err != nil || id < 1 {
-		return 0, "", ErrStorage
+		return 0, "", "", ErrStorage
 	}
 	if requested != id {
-		return 0, "", ErrNotFound
+		return 0, "", "", ErrNotFound
 	}
-	return id, host, nil
+	return id, name, host, nil
 }
 
 func (s *Service) portalUser(ctx context.Context, text, protocol string, nodeID int64, nodeSet bool) (int64, int64, error) {
@@ -466,7 +478,7 @@ func (s *Service) portalReadyTx(ctx context.Context, tx pgx.Tx, userID int64, pr
 	return account, nil
 }
 
-func (s *Service) fillStoredOpenVPN(ctx context.Context, tx pgx.Tx, account users.Account, nodeID int64, result *OpenVPNSubscription) error {
+func (s *Service) fillStoredOpenVPN(ctx context.Context, tx pgx.Tx, account users.Account, nodeID int64, requestedTransport string, result *OpenVPNSubscription) error {
 	rows, err := s.portalStored(ctx, tx, account, nodeID, "openvpn")
 	if err != nil {
 		return err
@@ -475,11 +487,12 @@ func (s *Service) fillStoredOpenVPN(ctx context.Context, tx pgx.Tx, account user
 	if err != nil {
 		return err
 	}
-	content, err := applyRemoteOpenVPN(row)
+	baseName := clientprofile.RenderOpenVPN(protocolsettings.ConfigName("openvpn"), row.username, row.nodeName)
+	content, filename, err := applyRemoteOpenVPNTransport(row, baseName, requestedTransport)
 	if err != nil {
 		return err
 	}
-	*result = OpenVPNSubscription{Username: row.username, NodeID: nodeID, Filename: clientprofile.Name(row.username, clientprofile.OpenVPNExtension), Content: content, Password: row.secret}
+	*result = OpenVPNSubscription{Username: row.username, NodeID: nodeID, Filename: filename, Content: content, Password: row.secret}
 	return nil
 }
 
@@ -532,9 +545,10 @@ func (s *Service) SubscriptionWireGuard(ctx context.Context, text string, nodeID
 			return ErrConflict
 		}
 		profiles := make([]ExportProfile, len(current))
+		tpl := protocolsettings.ConfigName("wireguard")
 		for i := range current {
 			text := string(contents[i])
-			name := exportFilename(current[i].account.Username, i, len(current))
+			name := clientprofile.RenderWireGuard(tpl, current[i].account.Username, current[i].nodeName, i+1, len(current))
 			profiles[i] = ExportProfile{Filename: name, Content: text, QRPayload: text}
 		}
 		result = ExportResult{Username: current[0].account.Username, NodeID: chosen, Filename: profiles[0].Filename, Content: profiles[0].Content, QRPayload: profiles[0].QRPayload, Profiles: profiles}
@@ -724,10 +738,13 @@ func (s *Service) portalStoredWireGuard(ctx context.Context, userID, nodeID int6
 	if err != nil {
 		return ExportResult{}, serviceError(ctx, err)
 	}
+	tpl := protocolsettings.ConfigName("wireguard")
 	profiles := make([]ExportProfile, 0, len(rows))
-	for _, row := range rows {
+	for i, row := range rows {
 		name := row.filename
-		if name == "" {
+		if tpl != "" {
+			name = clientprofile.RenderWireGuard(tpl, row.username, row.nodeName, i+1, len(rows))
+		} else if name == "" {
 			name = "client.conf"
 		}
 		payload := row.extra

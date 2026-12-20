@@ -37,9 +37,10 @@ export function DropdownSelectGroup({ children }: { children: ReactNode }) {
 
 export const DialogSelectGroup = DropdownSelectGroup;
 
-type DropdownSelectOption<T extends string> = {
+export type DropdownSelectOption<T extends string> = {
   value: T;
   label: ReactNode;
+  disabled?: boolean;
 };
 
 const HIDDEN_PORTAL_MENU: CSSProperties = {
@@ -72,7 +73,6 @@ type DropdownSelectProps<T extends string> = {
   className?: string;
   id?: string;
   disabled?: boolean;
-
   portalled?: boolean;
   "aria-label"?: string;
 };
@@ -156,7 +156,8 @@ export function DropdownSelect<T extends string>({
       fontFamily: presentation.fontFamily,
       direction: presentation.direction as CSSProperties["direction"],
       position: "fixed",
-      top: box.top,
+      top: box.openUp && box.bottom != null ? "auto" : box.top,
+      bottom: box.openUp && box.bottom != null ? box.bottom : "auto",
       left: box.left,
       minWidth: box.minWidth,
       width: "max-content",
@@ -238,13 +239,14 @@ export function DropdownSelect<T extends string>({
     (delta: number) => {
       if (options.length === 0) return;
       setHighlightedIndex((current) => {
-        const next = current + delta;
-        if (next < 0) return options.length - 1;
-        if (next >= options.length) return 0;
-        return next;
+        for (let step = 1; step <= options.length; step++) {
+          const idx = (current + delta * step + options.length * step) % options.length;
+          if (!options[idx]?.disabled) return idx;
+        }
+        return current;
       });
     },
-    [options.length],
+    [options],
   );
 
   const onMenuKeyDown = useCallback(
@@ -271,17 +273,23 @@ export function DropdownSelect<T extends string>({
       if (!open) return;
       if (event.key === "Home") {
         event.preventDefault();
-        setHighlightedIndex(0);
+        const first = options.findIndex((o) => !o.disabled);
+        if (first >= 0) setHighlightedIndex(first);
         return;
       }
       if (event.key === "End") {
         event.preventDefault();
-        setHighlightedIndex(Math.max(0, options.length - 1));
+        for (let i = options.length - 1; i >= 0; i--) {
+          if (!options[i]?.disabled) {
+            setHighlightedIndex(i);
+            break;
+          }
+        }
         return;
       }
       if (event.key === "Enter" || event.key === " ") {
         const option = options[highlightedIndex];
-        if (!option) return;
+        if (!option || option.disabled) return;
         event.preventDefault();
         pick(option.value);
       }
@@ -350,17 +358,26 @@ export function DropdownSelect<T extends string>({
             type="button"
             id={`${selectId}-option-${option.value}`}
             role="option"
+            disabled={Boolean(option.disabled)}
+            aria-disabled={option.disabled || undefined}
             data-option-index={index}
-            data-highlighted={index === highlightedIndex ? "" : undefined}
+            data-highlighted={!option.disabled && index === highlightedIndex ? "" : undefined}
             aria-selected={option.value === value}
             className={cn(
-              "relative flex w-full min-h-11 min-w-0 cursor-default select-none items-center rounded-md py-3 ps-8 pe-2 text-start text-sm outline-none touch-pan-y hover:bg-[var(--hl)] focus:bg-[var(--hl)] active:bg-[var(--hl)]",
-              index === highlightedIndex && "bg-[var(--hl)]",
+              "relative flex w-full min-h-11 min-w-0 cursor-default select-none items-center rounded-md py-3 ps-8 pe-2 text-start text-sm outline-none touch-pan-y",
+              option.disabled
+                ? "cursor-not-allowed opacity-50"
+                : "hover:bg-[var(--hl)] focus:bg-[var(--hl)] active:bg-[var(--hl)]",
+              !option.disabled && index === highlightedIndex && "bg-[var(--hl)]",
             )}
-            onMouseEnter={() => setHighlightedIndex(index)}
+            onMouseEnter={() => {
+              if (!option.disabled) setHighlightedIndex(index);
+            }}
             onPointerDown={() => setPointerFocus(true)}
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => pick(option.value)}
+            onClick={() => {
+              if (!option.disabled) pick(option.value);
+            }}
           >
             {option.value === value ? (
               <span className="absolute start-2 flex h-3.5 w-3.5 items-center justify-center">
@@ -403,9 +420,9 @@ export function DropdownSelect<T extends string>({
           setOpenState(!open);
         }}
       >
-              <span className="min-w-0 flex-1 truncate whitespace-nowrap text-start">
-                {selected?.label ?? value}
-              </span>
+        <span className="min-w-0 flex-1 truncate whitespace-nowrap text-start">
+          {selected?.label ?? value}
+        </span>
         <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
       </button>
       {open && menuPortaled && portalTarget

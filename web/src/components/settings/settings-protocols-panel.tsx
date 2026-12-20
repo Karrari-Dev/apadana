@@ -19,6 +19,7 @@ import { ApiError } from "@/lib/api/client";
 import { PROTOCOL_PSK_TIMEOUT_MS, PROTOCOL_SETTINGS_TIMEOUT_MS } from "@/lib/api/timeout";
 import { nodesApi, settingsApi, systemApi } from "@/lib/api/endpoints";
 import { protocolBadge } from "@/lib/protocol-labels";
+import { renderOpenVPNFilename, renderWireGuardFilename } from "@/lib/config-filename";
 import { useAdminSession } from "@/components/providers/admin-session-provider";
 import { useI18n } from "@/components/providers/i18n-provider";
 import { ErrorState } from "@/components/enterprise/error-state";
@@ -107,8 +108,12 @@ function ProtocolCard({
   const [ipsecPsk, setIpsecPsk] = useState("");
   const [pskAttempted, setPskAttempted] = useState(false);
   const [port, setPort] = useState(String(data.port ?? ""));
+  const [portTcp, setPortTcp] = useState(String(data.port_tcp ?? 41195));
   const [portUdp, setPortUdp] = useState(String(data.port_udp ?? data.port ?? ""));
-  const [transport, setTransport] = useState<"udp" | "tcp">(data.transport ?? "udp");
+  const [transport, setTransport] = useState<"udp" | "tcp" | "both">(data.transport ?? "udp");
+  const [configTab, setConfigTab] = useState<"primary" | "secondary">("primary");
+  const [configName, setConfigName] = useState(data.config_name ?? "");
+  const [savingConfigName, setSavingConfigName] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
   const [configText, setConfigText] = useState(data.config_content);
   const [secondaryText, setSecondaryText] = useState(data.secondary_config_content ?? "");
@@ -128,7 +133,7 @@ function ProtocolCard({
   const permissions = useAdminSession()?.permissions;
   const canEditConfig = canSaveRawProtocolConfig(permissions);
   const canRestart = canRestartServices(permissions);
-  const saveLocked = !canEditConfig || savingQuick || savingConfig;
+  const saveLocked = !canEditConfig || savingQuick || savingConfig || savingConfigName;
   const [rotation, setRotation] = useState<PskRotationProgress | null>(null);
   const watchingRotation = useRef<string | null>(null);
   const pskReadback = useRef<{ id: string; sequence: number; targetId: number | null; generation: number; started: boolean } | null>(null);
@@ -175,11 +180,14 @@ function ProtocolCard({
 
   useEffect(() => {
     setPort(String(data.port ?? ""));
+    setPortTcp(String(data.port_tcp ?? 41195));
     setPortUdp(String(data.port_udp ?? data.port ?? ""));
     setTransport(data.transport ?? "udp");
+    setConfigName(data.config_name ?? "");
     setConfigText(data.config_content);
     setSecondaryText(data.secondary_config_content ?? "");
-  }, [data.port, data.port_udp, data.transport, data.config_content, data.secondary_config_content]);
+    if (!data.secondary_config_path) setConfigTab("primary");
+  }, [data.port, data.port_tcp, data.port_udp, data.transport, data.config_name, data.config_content, data.secondary_config_content, data.secondary_config_path]);
 
   const latest = useRef({ data, onStatus, t });
   latest.current = { data, onStatus, t };
@@ -327,14 +335,52 @@ function ProtocolCard({
     }
   }
 
+  const configNamePreview =
+    data.protocol === "openvpn"
+      ? renderOpenVPNFilename(
+          configName.trim() || t("settingsProtocols.configNamePlaceholderOpenVPN"),
+          "ali",
+          "Germany",
+        )
+      : data.protocol === "wireguard"
+        ? renderWireGuardFilename(
+            configName.trim() || t("settingsProtocols.configNamePlaceholderWireGuard"),
+            "ali",
+            "Germany",
+            1,
+            1,
+          )
+        : "";
+
+  async function saveConfigName() {
+    setSavingConfigName(true);
+    try {
+      const result = await settingsApi.updateProtocolQuick(
+        data.protocol,
+        { config_name: configName.trim(), restart: false },
+        PROTOCOL_SETTINGS_TIMEOUT_MS,
+      );
+      onPatched(data.protocol, result.settings);
+      toast.success(t("settingsProtocols.configNameSaved"));
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : t("settingsProtocols.configNameSaveFailed"));
+    } finally {
+      setSavingConfigName(false);
+    }
+  }
+
   async function saveQuick() {
     mutationGeneration.current += 1;
     setSavingQuick(true);
     try {
       const parsedPort = Number.parseInt(port, 10);
+      const parsedTcp = Number.parseInt(portTcp, 10);
       const parsedUdp = Number.parseInt(portUdp, 10);
       const payload = {
         ...(data.can_edit_port && Number.isFinite(parsedPort) ? { port: parsedPort } : {}),
+        ...(data.protocol === "openvpn" && transport === "both" && Number.isFinite(parsedTcp)
+          ? { port_tcp: parsedTcp }
+          : {}),
         ...(data.protocol === "anyconnect" && Number.isFinite(parsedUdp)
           ? { port_udp: parsedUdp }
           : {}),
@@ -618,7 +664,9 @@ function ProtocolCard({
                     <Label htmlFor={`${data.protocol}-port`}>
                       {data.protocol === "anyconnect"
                         ? t("settingsProtocols.tcpPort")
-                        : t("settingsProtocols.port")}
+                        : data.protocol === "openvpn" && transport === "both"
+                          ? t("settingsProtocols.udpPort")
+                          : t("settingsProtocols.port")}
                     </Label>
                     <Input
                       id={`${data.protocol}-port`}
@@ -627,6 +675,22 @@ function ProtocolCard({
                       max={65535}
                       value={port}
                       onChange={(e) => setPort(e.target.value)}
+                      disabled={!canEditConfig}
+                    />
+                  </div>
+                )}
+                {data.protocol === "openvpn" && transport === "both" && data.can_edit_port && (
+                  <div className="space-y-2">
+                    <Label htmlFor={`${data.protocol}-port-tcp`}>
+                      {t("settingsProtocols.tcpPort")}
+                    </Label>
+                    <Input
+                      id={`${data.protocol}-port-tcp`}
+                      type="number"
+                      min={1}
+                      max={65535}
+                      value={portTcp}
+                      onChange={(e) => setPortTcp(e.target.value)}
                       disabled={!canEditConfig}
                     />
                   </div>
@@ -655,10 +719,11 @@ function ProtocolCard({
                     <DialogSelect
                       id={`${data.protocol}-transport`}
                       value={transport}
-                      onValueChange={(v) => setTransport(v as "udp" | "tcp")}
+                      onValueChange={(v) => setTransport(v as "udp" | "tcp" | "both")}
                       options={[
                         { value: "udp", label: "UDP" },
                         { value: "tcp", label: "TCP" },
+                        { value: "both", label: t("settingsProtocols.transportBoth") },
                       ]}
                       disabled={!canEditConfig}
                     />
@@ -695,6 +760,56 @@ function ProtocolCard({
               </div>
             )}
 
+            {scope.kind === "panel" &&
+              data.can_edit_config_name &&
+              (data.protocol === "openvpn" || data.protocol === "wireguard") && (
+                <div className="space-y-2.5 rounded-md border border-border/60 bg-muted/30 px-3 py-3">
+                  <div className="space-y-1">
+                    <Label htmlFor={`${data.protocol}-config-name`}>
+                      {t("settingsProtocols.configNameTitle")}
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      {t("settingsProtocols.configNameHint")}
+                    </p>
+                  </div>
+                  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                    <Input
+                      id={`${data.protocol}-config-name`}
+                      type="text"
+                      dir="ltr"
+                      maxLength={64}
+                      value={configName}
+                      onChange={(e) => setConfigName(e.target.value)}
+                      placeholder={
+                        data.protocol === "openvpn"
+                          ? t("settingsProtocols.configNamePlaceholderOpenVPN")
+                          : t("settingsProtocols.configNamePlaceholderWireGuard")
+                      }
+                      disabled={!canEditConfig}
+                      className="font-mono"
+                      spellCheck={false}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={saveLocked}
+                      onClick={() => void saveConfigName()}
+                      className="shrink-0"
+                    >
+                      {savingConfigName ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Save className="h-4 w-4" />
+                      )}
+                      {t("settingsProtocols.configNameSave")}
+                    </Button>
+                  </div>
+                  <p className="font-mono text-xs text-muted-foreground" dir="ltr">
+                    {t("settingsProtocols.configNamePreview", { filename: configNamePreview })}
+                  </p>
+                </div>
+              )}
+
             <div className="space-y-2">
               <Button
                 type="button"
@@ -714,29 +829,79 @@ function ProtocolCard({
               </Button>
               {configOpen ? (
                 <div className="space-y-3 rounded-lg border border-border/60 bg-muted/20 p-3">
-                  <div className="space-y-2">
-                    <Label className="font-mono text-xs">{data.config_path}</Label>
-                    <Textarea
-                      value={configText}
-                      onChange={(e) => setConfigText(e.target.value)}
-                      rows={Math.min(40, Math.max(16, configText.split("\n").length))}
-                      className="max-h-[70vh] min-h-[320px] overflow-y-auto font-mono text-xs leading-relaxed"
-                      spellCheck={false}
-                      disabled={!canEditConfig}
-                    />
-                  </div>
-                  {data.secondary_config_path && (
-                    <div className="space-y-2">
-                      <Label className="font-mono text-xs">{data.secondary_config_path}</Label>
-                      <Textarea
-                        value={secondaryText}
-                        onChange={(e) => setSecondaryText(e.target.value)}
-                        rows={Math.min(32, Math.max(12, secondaryText.split("\n").length))}
-                        className="max-h-[60vh] min-h-[220px] overflow-y-auto font-mono text-xs leading-relaxed"
-                        spellCheck={false}
-                        disabled={!canEditConfig}
-                      />
+                  {data.protocol === "openvpn" && data.secondary_config_path ? (
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={configTab === "primary" ? "default" : "outline"}
+                          onClick={() => setConfigTab("primary")}
+                        >
+                          {t("settingsProtocols.openvpnUdpConfigTab")}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={configTab === "secondary" ? "default" : "outline"}
+                          onClick={() => setConfigTab("secondary")}
+                        >
+                          {t("settingsProtocols.openvpnTcpConfigTab")}
+                        </Button>
+                      </div>
+                      {configTab === "primary" ? (
+                        <div className="space-y-2">
+                          <Label className="font-mono text-xs">{data.config_path}</Label>
+                          <Textarea
+                            value={configText}
+                            onChange={(e) => setConfigText(e.target.value)}
+                            rows={Math.min(40, Math.max(16, configText.split("\n").length))}
+                            className="max-h-[70vh] min-h-[320px] overflow-y-auto font-mono text-xs leading-relaxed"
+                            spellCheck={false}
+                            disabled={!canEditConfig}
+                          />
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          <Label className="font-mono text-xs">{data.secondary_config_path}</Label>
+                          <Textarea
+                            value={secondaryText}
+                            onChange={(e) => setSecondaryText(e.target.value)}
+                            rows={Math.min(40, Math.max(16, secondaryText.split("\n").length))}
+                            className="max-h-[70vh] min-h-[320px] overflow-y-auto font-mono text-xs leading-relaxed"
+                            spellCheck={false}
+                            disabled={!canEditConfig}
+                          />
+                        </div>
+                      )}
                     </div>
+                  ) : (
+                    <>
+                      <div className="space-y-2">
+                        <Label className="font-mono text-xs">{data.config_path}</Label>
+                        <Textarea
+                          value={configText}
+                          onChange={(e) => setConfigText(e.target.value)}
+                          rows={Math.min(40, Math.max(16, configText.split("\n").length))}
+                          className="max-h-[70vh] min-h-[320px] overflow-y-auto font-mono text-xs leading-relaxed"
+                          spellCheck={false}
+                          disabled={!canEditConfig}
+                        />
+                      </div>
+                      {data.secondary_config_path && (
+                        <div className="space-y-2">
+                          <Label className="font-mono text-xs">{data.secondary_config_path}</Label>
+                          <Textarea
+                            value={secondaryText}
+                            onChange={(e) => setSecondaryText(e.target.value)}
+                            rows={Math.min(32, Math.max(12, secondaryText.split("\n").length))}
+                            className="max-h-[60vh] min-h-[220px] overflow-y-auto font-mono text-xs leading-relaxed"
+                            spellCheck={false}
+                            disabled={!canEditConfig}
+                          />
+                        </div>
+                      )}
+                    </>
                   )}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs text-muted-foreground">

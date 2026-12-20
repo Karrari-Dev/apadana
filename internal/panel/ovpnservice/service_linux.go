@@ -46,3 +46,10 @@ func (s *Service) Enforce(ctx context.Context, accounts []ovpnaccess.Account) er
 	}
 	return ovpnaccess.Enforce(ctx, s.running, accounts)
 }
+
+func (s *Service) SyncSecondary() error {
+	if s == nil || s.running == nil {
+		return openvpn.ErrDaemon
+	}
+	return s.running.SyncSecondary()
+}

@@ -98,7 +98,7 @@ func TestNodeUnitsAreHardened(t *testing.T) {
 		"NoNewPrivileges=yes\n",
 		"ProtectKernelTunables=no\n",
 		"CapabilityBoundingSet=CAP_NET_ADMIN\n",
-		"ReadWritePaths=/var/lib/apadana/node /etc/apadana /etc/ppp /etc/strongswan.d/charon /etc/apparmor.d/local /etc/sysctl.d\n",
+		"ReadWritePaths=/var/lib/apadana/node /etc/apadana /etc/ppp /etc/strongswan.d/charon /etc/apparmor.d/local /etc/sysctl.d /etc/systemd/system\n",
 	} {
 		if !strings.Contains(agent, part) {
 			t.Fatalf("agent missing %q\n%s", part, agent)

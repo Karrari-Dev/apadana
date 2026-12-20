@@ -16,8 +16,10 @@ import (
 	"strings"
 	"time"
 
+	"apadana.local/apadana/internal/domain/clientprofile"
 	"apadana.local/apadana/internal/domain/command"
 	"apadana.local/apadana/internal/panel/ovpnservice"
+	"apadana.local/apadana/internal/panel/protocolsettings"
 	"apadana.local/apadana/internal/panel/users"
 	"apadana.local/apadana/internal/protocols/openvpn"
 	"apadana.local/apadana/internal/protocols/sessionview"
@@ -53,9 +55,10 @@ type SubscriptionPage struct {
 }
 
 type SubscriptionNode struct {
-	ID            int64
-	Name, Address string
-	Node          string
+	ID               int64
+	Name, Address    string
+	Node             string
+	OpenVPNTransport string
 }
 
 type SubscriptionProtocol struct {
@@ -159,6 +162,10 @@ func (s *Service) SubscriptionPage(ctx context.Context, text string) (Subscripti
 }
 
 func (s *Service) SubscriptionOpenVPN(ctx context.Context, text string, nodeID int64, nodeSet bool) (OpenVPNSubscription, error) {
+	return s.SubscriptionOpenVPNTransport(ctx, text, nodeID, nodeSet, "")
+}
+
+func (s *Service) SubscriptionOpenVPNTransport(ctx context.Context, text string, nodeID int64, nodeSet bool, requestedTransport string) (OpenVPNSubscription, error) {
 	var result OpenVPNSubscription
 	err := s.withSubscription(ctx, text, func(tx pgx.Tx, account users.Account) error {
 		if !account.Policy.OpenVPNEnabled {
@@ -176,7 +183,7 @@ func (s *Service) SubscriptionOpenVPN(ctx context.Context, text string, nodeID i
 			return err
 		}
 		if chosen > 1 {
-			return s.fillStoredOpenVPN(ctx, tx, account, chosen, &result)
+			return s.fillStoredOpenVPN(ctx, tx, account, chosen, requestedTransport, &result)
 		}
 		material, certificate, password, err := s.subscriptionMaterial(ctx, tx, account)
 		if err != nil {
@@ -184,7 +191,7 @@ func (s *Service) SubscriptionOpenVPN(ctx context.Context, text string, nodeID i
 		}
 		defer clear(certificate.Ciphertext)
 		defer clear(password.Ciphertext)
-		public, host, err := s.openVPNLocation(ctx, tx, account, material.NodeID, chosen)
+		public, nodeName, host, err := s.openVPNLocation(ctx, tx, account, material.NodeID, chosen)
 		if err != nil {
 			return err
 		}
@@ -200,7 +207,7 @@ func (s *Service) SubscriptionOpenVPN(ctx context.Context, text string, nodeID i
 		if len(parts) != 3 || string(parts[0]) != account.Username || !credentialPassword(parts[1]) || len(parts[2]) != 0 {
 			return ErrStorage
 		}
-		result = OpenVPNSubscription{Username: account.Username, NodeID: public, Filename: account.Username + ".ovpn", Content: string(config), Password: string(parts[1])}
+		result = OpenVPNSubscription{Username: account.Username, NodeID: public, Filename: clientprofile.RenderOpenVPN(protocolsettings.ConfigName("openvpn"), account.Username, nodeName), Content: string(config), Password: string(parts[1])}
 		return nil
 	})
 	if err != nil {
@@ -209,11 +216,12 @@ func (s *Service) SubscriptionOpenVPN(ctx context.Context, text string, nodeID i
 	if result.NodeID > 1 {
 		return result, nil
 	}
-	content, err := applyLocalOpenVPN(result.Content)
+	content, filename, err := applyLocalOpenVPNTransport(result.Content, result.Filename, requestedTransport)
 	if err != nil {
 		return OpenVPNSubscription{}, err
 	}
 	result.Content = content
+	result.Filename = filename
 	return result, nil
 }
 

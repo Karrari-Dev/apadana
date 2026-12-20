@@ -300,6 +300,9 @@ func publishPorts(ctx context.Context, cfg Config) error {
 	ports := map[string]int{}
 	if cfg.selected("openvpn") {
 		ports["openvpn"] = cfg.OpenVPNPort
+		if cfg.OpenVPNTransport == "both" && cfg.OpenVPNTCPPort > 0 {
+			ports["openvpn_tcp"] = cfg.OpenVPNTCPPort
+		}
 	}
 	if cfg.selected("wireguard") {
 		ports["wireguard"] = cfg.WireGuardPort

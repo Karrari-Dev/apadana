@@ -234,9 +234,16 @@ func applyDesired(ctx context.Context, cfg Config, result beatResult) Config {
 			cfg.OpenVPNPort = port
 			changed = true
 		}
-		if result.Transport == "udp" || result.Transport == "tcp" {
+		if tcpPort := result.Ports["openvpn_tcp"]; tcpPort > 0 && tcpPort != cfg.OpenVPNTCPPort {
+			cfg.OpenVPNTCPPort = tcpPort
+			changed = true
+		}
+		if result.Transport == "udp" || result.Transport == "tcp" || result.Transport == "both" {
 			if result.Transport != cfg.OpenVPNTransport {
 				cfg.OpenVPNTransport = result.Transport
+				if result.Transport != "both" {
+					cfg.OpenVPNTCPPort = 0
+				}
 				changed = true
 			}
 		}

@@ -70,6 +70,9 @@ import type {
   User,
   ApiKeyCreated,
   ApiKeyListResponse,
+  SpeedTierPreset,
+  TieredSpeedConfig,
+  SpeedTierPresetInput,
   ApiKeyRead,
   UserCreatePayload,
   BulkUserActionPayload,
@@ -172,9 +175,10 @@ export const usersApi = {
     });
   },
 
-  exportOpenVpn(userId: number, nodeId: number) {
+  exportOpenVpn(userId: number, nodeId: number, transport?: "udp" | "tcp") {
+    const t = transport ? `&transport=${transport}` : "";
     return apiFetch<OpenVpnConfigExport>(
-      `/users/${userId}/openvpn/config?node_id=${nodeId}`,
+      `/users/${userId}/openvpn/config?node_id=${nodeId}${t}`,
     );
   },
 
@@ -350,7 +354,8 @@ export const nodesApi = {
     panel_api_address: string;
     protocols: NodeProvisionProtocol[];
     openvpn_port?: number;
-    openvpn_transport?: "tcp" | "udp";
+    openvpn_tcp_port?: number;
+    openvpn_transport?: "tcp" | "udp" | "both";
     wireguard_port?: number;
     anyconnect_port?: number;
     anyconnect_port_udp?: number;
@@ -391,8 +396,9 @@ export const nodesApi = {
     id: ProtocolId,
     payload: {
       port?: number;
+      port_tcp?: number;
       port_udp?: number;
-      transport?: "udp" | "tcp";
+      transport?: "udp" | "tcp" | "both";
       ipsec_psk?: string;
       restart?: boolean;
     },
@@ -1046,9 +1052,11 @@ export const settingsApi = {
     id: ProtocolId,
     payload: {
       port?: number;
+      port_tcp?: number;
       port_udp?: number;
-      transport?: "udp" | "tcp";
+      transport?: "udp" | "tcp" | "both";
       ipsec_psk?: string;
+      config_name?: string;
       restart?: boolean;
     },
     timeoutMs?: number,
@@ -1089,9 +1097,12 @@ export const subscriptionPublicApi = {
     return apiFetch<SubscriptionPortalRead>(subPath(token));
   },
 
-  exportOpenVpn(token: string, nodeId?: number) {
-    const qs = nodeId ? `?node_id=${nodeId}` : "";
-    return apiFetch<OpenVpnConfigExport>(`${subPath(token)}/openvpn${qs}`);
+  exportOpenVpn(token: string, nodeId?: number, transport?: "udp" | "tcp") {
+    const params = new URLSearchParams();
+    if (nodeId != null) params.set("node_id", String(nodeId));
+    if (transport) params.set("transport", transport);
+    const q = params.toString() ? `?${params.toString()}` : "";
+    return apiFetch<OpenVpnConfigExport>(`${subPath(token)}/openvpn${q}`);
   },
 
   exportWireGuard(token: string, nodeId?: number) {
@@ -1270,6 +1281,8 @@ export const resellersApi = {
     cap_allocation?: boolean;
     expires_at?: string | null;
     speed_limit_kbps?: number | null;
+    allow_tiered_speed?: boolean;
+    tiered_speed?: TieredSpeedConfig | null;
     allowed_protocols: string[];
     allowed_node_ids?: number[];
     note?: string;
@@ -1297,6 +1310,8 @@ export const resellersApi = {
       clear_expires_at?: boolean;
       speed_limit_kbps?: number | null;
       clear_speed_limit?: boolean;
+      allow_tiered_speed?: boolean;
+      tiered_speed?: TieredSpeedConfig | null;
       allowed_protocols?: string[];
       allowed_node_ids?: number[];
       note?: string;
@@ -1353,5 +1368,31 @@ export const apiKeysApi = {
 
   rotate(keyId: number) {
     return apiFetch<ApiKeyCreated>(`/api-keys/${keyId}/rotate`, { method: "POST" });
+  },
+};
+
+export const speedTierPresetsApi = {
+  list() {
+    return apiFetch<{ items: SpeedTierPreset[] }>("/settings/speed-tier-presets");
+  },
+
+  create(payload: SpeedTierPresetInput) {
+    return apiFetch<SpeedTierPreset>("/settings/speed-tier-presets", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  update(id: number, payload: SpeedTierPresetInput) {
+    return apiFetch<SpeedTierPreset>("/settings/speed-tier-presets/" + id, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  remove(id: number) {
+    return apiFetch<{ deleted: boolean }>("/settings/speed-tier-presets/" + id, {
+      method: "DELETE",
+    });
   },
 };

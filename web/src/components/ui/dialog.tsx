@@ -4,6 +4,7 @@ import { createContext, useCallback, useEffect, useRef, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { useI18n } from "@/components/providers/i18n-provider";
+import { useMobileDialogViewport } from "@/lib/use-mobile-dialog-viewport";
 import { cn } from "@/lib/utils";
 
 export const DialogPortalContainerContext = createContext<HTMLElement | null>(null);
@@ -25,10 +26,12 @@ export function DialogTrigger({ ...props }: React.ComponentProps<typeof DialogPr
 
 export function DialogContent({
   className,
+  style,
   children,
   onPointerDownOutside,
   onInteractOutside,
   onFocusOutside,
+  onFocusCapture,
   onEscapeKeyDown,
   onOpenAutoFocus,
   onCloseAutoFocus,
@@ -42,6 +45,7 @@ export function DialogContent({
   const setMenuLayerRef = useCallback((node: HTMLDivElement | null) => {
     setPortalContainer(node);
   }, []);
+  const { viewportStyle, handleFocusCapture } = useMobileDialogViewport();
 
   useEffect(() => {
     openedAtRef.current = Date.now();
@@ -66,6 +70,7 @@ export function DialogContent({
       />
       <DialogPrimitive.Content
         {...props}
+        style={viewportStyle ? { ...viewportStyle, ...style } : style}
         className={cn(
           "glass-popover fixed z-50 flex w-[calc(100%-1.5rem)] min-w-0 max-w-lg flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-contain rounded-[14px] p-4 duration-200 sm:p-6",
           "left-1/2 -translate-x-1/2",
@@ -73,6 +78,10 @@ export function DialogContent({
           "app-dialog-max-h",
           className,
         )}
+        onFocusCapture={(event) => {
+          handleFocusCapture(event);
+          onFocusCapture?.(event);
+        }}
         onOpenAutoFocus={(event) => {
           if (onOpenAutoFocus) {
             onOpenAutoFocus(event);

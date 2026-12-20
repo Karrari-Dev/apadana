@@ -52,6 +52,24 @@ func probeInstalledListener(id string) (string, bool) {
 }
 
 func reserveInstalledListener(id string, port, udp int) error {
+	if id == "openvpn" && udp > 0 {
+		body, err := os.ReadFile("/var/lib/apadana/openvpn/server-tcp.conf")
+		currentTCP := 0
+		if err == nil {
+			currentTCP = listenerPort(body, "port ")
+		}
+		if udp != currentTCP {
+			if !ocserv.ListenerPort(udp) || udp == 2099 {
+				return wgipc.ErrPortReserved
+			}
+			ln, listenErr := net.Listen("tcp", ":"+strconv.Itoa(udp))
+			if listenErr != nil {
+				return wgipc.ErrPortBusy
+			}
+			_ = ln.Close()
+		}
+		return nil
+	}
 	if id != "anyconnect" {
 		return nil
 	}
@@ -103,6 +121,9 @@ func applyInstalledListener(id string, port, udp int) error {
 	case "wireguard":
 		return applyWireGuardPort(port)
 	case "openvpn":
+		if port == -1 {
+			return signalOpenVPNSecondarySync()
+		}
 		return signalOpenVPNRestart()
 	case "anyconnect":
 		return signalOcservRestart()

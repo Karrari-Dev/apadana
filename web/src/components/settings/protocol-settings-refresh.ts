@@ -4,6 +4,7 @@ export function protocolEndpointMatches(saved: ProtocolSettingsRead, observed: P
   if (saved.protocol === "l2tp") return true;
   if (saved.port != null && observed.applied_port !== saved.port) return false;
   if (saved.protocol === "anyconnect" && saved.port_udp != null && observed.applied_port_udp !== saved.port_udp) return false;
+  if (saved.protocol === "openvpn" && saved.transport === "both" && saved.port_tcp != null && observed.applied_port_tcp !== saved.port_tcp) return false;
   return saved.protocol !== "openvpn" || saved.transport == null || observed.applied_transport === saved.transport;
 }
 
@@ -14,6 +15,7 @@ export function mergeProtocolStatus(current: ProtocolSettingsRead, observed: Pro
     service_status: current.service_status === "activating" && observed.service_status === "active"
       && !protocolEndpointMatches(current, observed) ? "activating" : observed.service_status,
     applied_port: observed.applied_port,
+    applied_port_tcp: observed.applied_port_tcp,
     applied_port_udp: observed.applied_port_udp,
     applied_transport: observed.applied_transport,
   };

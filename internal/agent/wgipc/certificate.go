@@ -14,7 +14,7 @@ func backupCommand(body string) bool {
 	if len(parts) == 2 && parts[0] == "create" && backupID(parts[1]) {
 		return true
 	}
-	if len(parts) == 2 && (parts[0] == "commit" || parts[0] == "rollback") && backupID(parts[1]) {
+	if len(parts) == 2 && (parts[0] == "commit" || parts[0] == "rollback" || parts[0] == "restart") && backupID(parts[1]) {
 		return true
 	}
 	if len(parts) == 4 && parts[0] == "restore" && (parts[1] == "stored" || parts[1] == "upload") && backupID(parts[2]) && backupID(parts[3]) {

@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"apadana.local/apadana/internal/protocols/openvpn"
 )
 
 const listenQueuePath = "/var/lib/apadana/api/protocol-listen.json"
@@ -61,10 +63,26 @@ func applyOpenVPNQueue(item map[string]any) bool {
 		return true
 	}
 	transport, _ := item["transport"].(string)
+	if transport == "both" {
+		tcpPort := intField(item, "port_tcp")
+		if tcpPort < 1 || tcpPort > 65535 {
+			tcpPort = 41195
+		}
+		ok := applyPrefixedQueue("/var/lib/apadana/openvpn/server.conf", "port ", port, "dev apovpn0\n") && rewriteProto("udp")
+		if !ok {
+			return false
+		}
+		return writePrivateFile("/var/lib/apadana/openvpn/server-tcp.conf", openvpnDisplayTCP(tcpPort))
+	}
 	if transport != "tcp" {
 		transport = "udp"
 	}
+	_ = os.Remove("/var/lib/apadana/openvpn/server-tcp.conf")
 	return applyPrefixedQueue("/var/lib/apadana/openvpn/server.conf", "port ", port, "dev apovpn0\n") && applyPrefixedQueue("/var/lib/apadana/openvpn/server.conf", "proto ", 0, "dev apovpn0\n") && rewriteProto(transport)
+}
+
+func openvpnDisplayTCP(port int) string {
+	return openvpn.DisplayTCPConfig(port)
 }
 
 func rewriteProto(transport string) bool {

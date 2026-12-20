@@ -4,6 +4,8 @@ import (
 	"net"
 	"strconv"
 	"strings"
+
+	"apadana.local/apadana/internal/domain/clientprofile"
 )
 
 var ExportListener func(protocol string) (text string, ok bool)
@@ -51,12 +53,69 @@ func exportHost() string {
 	return host
 }
 
-func applyLocalOpenVPN(content string) (string, error) {
-	host, port, transport, err := localClientEndpoint("openvpn")
-	if err != nil || port == 0 {
-		return content, err
+func localOpenVPNTCPPort() (int, bool) {
+	if ExportListener == nil {
+		return 0, false
 	}
-	return stampOpenVPN(content, host, port, transport)
+	text, ok := ExportListener("openvpn_tcp")
+	if !ok || !strings.Contains(text, "dev apovpn1") {
+		return 0, false
+	}
+	return listenerPort(text, "port ")
+}
+
+func localOpenVPNTransport() string {
+	if _, ok := localOpenVPNTCPPort(); ok {
+		return "both"
+	}
+	_, _, transport, err := localClientEndpoint("openvpn")
+	if err == nil && (transport == "udp" || transport == "tcp") {
+		return transport
+	}
+	return "udp"
+}
+
+func applyLocalOpenVPN(content string) (string, error) {
+	next, _, err := applyLocalOpenVPNTransport(content, "", "")
+	return next, err
+}
+
+func applyLocalOpenVPNTransport(content, filename, requested string) (string, string, error) {
+	req := strings.ToLower(strings.TrimSpace(requested))
+	if req != "" && req != "udp" && req != "tcp" {
+		return "", "", ErrInvalid
+	}
+	host, port, transport, err := localClientEndpoint("openvpn")
+	if err != nil {
+		return "", "", err
+	}
+	tcpPort, dual := localOpenVPNTCPPort()
+	if dual {
+		if req == "tcp" {
+			next, stampErr := stampOpenVPN(content, host, tcpPort, "tcp")
+			if stampErr != nil {
+				return "", "", stampErr
+			}
+			return next, clientprofile.AppendOpenVPNTransport(filename, "tcp"), nil
+		}
+		usePort := port
+		next, stampErr := stampOpenVPN(content, host, usePort, "udp")
+		if stampErr != nil {
+			return "", "", stampErr
+		}
+		return next, clientprofile.AppendOpenVPNTransport(filename, "udp"), nil
+	}
+	if port == 0 {
+		if req == "tcp" {
+			return "", "", ErrInvalid
+		}
+		return content, filename, nil
+	}
+	if req != "" && transport != "" && req != transport {
+		return "", "", ErrInvalid
+	}
+	next, stampErr := stampOpenVPN(content, host, port, transport)
+	return next, filename, stampErr
 }
 
 func applyLocalWireGuard(result ExportResult) (ExportResult, error) {
@@ -88,15 +147,46 @@ func applyLocalL2TP(content, server string) (string, string, error) {
 }
 
 func applyRemoteOpenVPN(row storedConfig) (string, error) {
+	next, _, err := applyRemoteOpenVPNTransport(row, "", "")
+	return next, err
+}
+
+func applyRemoteOpenVPNTransport(row storedConfig, filename, requested string) (string, string, error) {
+	req := strings.ToLower(strings.TrimSpace(requested))
+	if req != "" && req != "udp" && req != "tcp" {
+		return "", "", ErrInvalid
+	}
 	host, ok := plainAddress(row.address)
 	if !ok {
-		return "", ErrNotReady
+		return "", "", ErrNotReady
 	}
-	transport := strings.TrimSpace(row.openvpnTransport)
+	transport := strings.ToLower(strings.TrimSpace(row.openvpnTransport))
+	if transport == "both" {
+		if req == "tcp" {
+			tcpPort := row.openvpnTCPPort
+			if tcpPort < 1 {
+				tcpPort = 1195
+			}
+			next, err := stampOpenVPN(row.content, host, tcpPort, "tcp")
+			if err != nil {
+				return "", "", err
+			}
+			return next, clientprofile.AppendOpenVPNTransport(filename, "tcp"), nil
+		}
+		next, err := stampOpenVPN(row.content, host, row.openvpnPort, "udp")
+		if err != nil {
+			return "", "", err
+		}
+		return next, clientprofile.AppendOpenVPNTransport(filename, "udp"), nil
+	}
 	if transport != "" && transport != "udp" && transport != "tcp" {
-		return "", ErrNotReady
+		return "", "", ErrNotReady
 	}
-	return stampOpenVPN(row.content, host, row.openvpnPort, transport)
+	if req != "" && transport != "" && req != transport {
+		return "", "", ErrInvalid
+	}
+	next, err := stampOpenVPN(row.content, host, row.openvpnPort, transport)
+	return next, filename, err
 }
 
 func applyRemoteWireGuard(result ExportResult, address string, port int) (ExportResult, error) {

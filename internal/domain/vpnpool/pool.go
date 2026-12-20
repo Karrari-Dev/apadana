@@ -10,12 +10,14 @@ var (
 	NodeAnyConnect  = netip.MustParsePrefix("10.75.0.0/16")
 	NodeL2TP        = netip.MustParsePrefix("10.76.0.0/16")
 	Probe           = netip.MustParsePrefix("10.77.0.0/16")
+	PanelOpenVPNTCP = netip.MustParsePrefix("10.78.0.0/16")
+	NodeOpenVPNTCP  = netip.MustParsePrefix("10.79.0.0/16")
 )
 
 const MaxClients = 65534
 
 func Reserved() []netip.Prefix {
-	return []netip.Prefix{PanelOpenVPN, PanelAnyConnect, PanelL2TP, NodeOpenVPN, NodeAnyConnect, NodeL2TP, Probe}
+	return []netip.Prefix{PanelOpenVPN, PanelAnyConnect, PanelL2TP, NodeOpenVPN, NodeAnyConnect, NodeL2TP, Probe, PanelOpenVPNTCP, NodeOpenVPNTCP}
 }
 
 func CommonLAN() []netip.Prefix {

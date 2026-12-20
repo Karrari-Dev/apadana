@@ -359,6 +359,13 @@ func Run(parent context.Context, in Config) (result error) {
 	}
 	wgservice.ExportHost = settingsStore.ExportHost
 	wgservice.ExportListener = func(protocol string) (string, bool) {
+		if protocol == "openvpn_tcp" {
+			text, readErr := exchangeListener("openvpn", 0, 0, "", "secondary\n")
+			if readErr != nil || strings.TrimSpace(text) == "" {
+				return "", false
+			}
+			return text, true
+		}
 		text, readErr := exchangeListener(protocol, 0, 0, "", "")
 		if readErr != nil || strings.TrimSpace(text) == "" {
 			return "", false
@@ -413,15 +420,27 @@ func Run(parent context.Context, in Config) (result error) {
 	httpapi.SetResellerPanelLink(resellerHTTP, func(id int64, host, path string, port int) string {
 		return settingsStore.ResellerPanelLink(id, host, path, port, originURL.Hostname())
 	})
-	httpapi.SetExtraLoginOrigin(panelLoginOrigin(c.Origin, publicAccess, resellers.ExtraHost))
-	mainLogin := panelLoginAdmit(publicAccess, resellers.AdmitLogin)
+	plainPanel := func(host string) bool {
+		return !strings.HasPrefix(c.Origin, "https://") && settingsStore.PlainPanelAuthority(host)
+	}
+	httpapi.SetExtraLoginOrigin(panelLoginOrigin(c.Origin, publicAccess, func(host string) bool {
+		return resellers.ExtraHost(host) || plainPanel(host)
+	}))
+	mainLogin := panelLoginAdmit(publicAccess, func(host, role string, id int64) bool {
+		if plainPanel(host) {
+			return role == "admin"
+		}
+		return resellers.AdmitLogin(host, role, id)
+	})
 	httpapi.SetLoginAdmit(func(host, role string, id int64) bool {
 		if mode, owner := resellerAccess(host); mode != "" {
 			return (mode == "reseller-tls" || mode == "reseller-http") && role == "reseller" && id == owner
 		}
 		return mainLogin(host, role, id)
 	})
-	SetExtraAuthority(resellers.ExtraHost)
+	SetExtraAuthority(func(host string) bool {
+		return resellers.ExtraHost(host) || settingsStore.PlainAuthority(host)
+	})
 	wgservice.AdmitReseller = func(ctx context.Context, tx pgx.Tx, in wgservice.ResellerUse) error {
 		err := resellers.Admit(ctx, tx, resellersvc.Use{
 			Owner: in.Owner, Volume: in.Volume, Previous: in.Previous, Speed: in.Speed,
@@ -456,6 +475,10 @@ func Run(parent context.Context, in Config) (result error) {
 		return ErrRuntime
 	}
 	userHandler, err := httpapi.NewWireGuardUsersHandler(service, c.Origin, sessions)
+	if err != nil {
+		return err
+	}
+	speedTierHTTP, err := httpapi.NewSpeedTierPresetsHandler(service, c.Origin)
 	if err != nil {
 		log.Printf("panel api stopped at run.go:179")
 		return ErrRuntime
@@ -598,6 +621,8 @@ func Run(parent context.Context, in Config) (result error) {
 			resellerHTTP.ServeHTTP(w, r)
 		case r.URL.Path == "/api/v1/sessions" || strings.HasPrefix(r.URL.Path, "/api/v1/sessions/"):
 			sessions.ServeHTTP(w, r)
+		case r.URL.Path == "/api/v1/settings/speed-tier-presets" || strings.HasPrefix(r.URL.Path, "/api/v1/settings/speed-tier-presets/"):
+			speedTierHTTP.ServeHTTP(w, r)
 		case r.URL.Path == "/api/v1/settings" || strings.HasPrefix(r.URL.Path, "/api/v1/settings/"):
 			settingsHTTP.ServeHTTP(w, r)
 		case r.URL.Path == "/api/v1/system/host":

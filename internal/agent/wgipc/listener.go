@@ -63,6 +63,29 @@ func serveListener(id string, port, udp int, body string) (string, error) {
 	if id == "l2tp" && (body == "secondary\n" || strings.HasPrefix(body, "secondary:")) {
 		return readListenerSlice(filepath.Join(listenerRoot, "l2tp", "ipsec.conf"), "", sliceOffset(body))
 	}
+	if id == "openvpn" && (body == "secondary\n" || strings.HasPrefix(body, "secondary:")) {
+		return readListenerSlice(filepath.Join(listenerRoot, "openvpn", openvpn.TCPServerConfigFile), "dev apovpn1\n", sliceOffset(body))
+	}
+	if id == "openvpn" && strings.HasPrefix(body, "secondary-write\n") {
+		secBody := strings.TrimPrefix(body, "secondary-write\n")
+		if !strings.Contains(secBody, "dev apovpn1\n") {
+			return "", ErrProtocol
+		}
+		secBody = openvpn.FitExitNotify(secBody)
+		tcpPort, _ := prefixedInt(secBody, "port ")
+		if reserveListener != nil && tcpPort > 0 {
+			if err := reserveListener("openvpn", 0, tcpPort); err != nil {
+				return "", err
+			}
+		}
+		if err := writeListenerFile(filepath.Join(listenerRoot, "openvpn", openvpn.TCPServerConfigFile), secBody); err != nil {
+			return "", err
+		}
+		if err := refreshListener("openvpn", -1, tcpPort); err != nil {
+			return "", err
+		}
+		return secBody, nil
+	}
 	if strings.HasPrefix(body, "slice:") {
 		return readListenerSlice(path, marker, sliceOffset(body))
 	}
@@ -173,10 +196,60 @@ func serveListener(id string, port, udp int, body string) (string, error) {
 	}
 	switch id {
 	case "openvpn":
-		text = replaceListenerLine(text, "port ", "port "+strconv.Itoa(port))
-		if body == "tcp" || body == "udp" {
-			text = openvpn.SetTransport(text, body)
+		if body == "both" {
+			tcpPort := udp
+			if tcpPort < 1 {
+				tcpPort = 41195
+			}
+			if reserveListener != nil {
+				if err := reserveListener("openvpn", 0, tcpPort); err != nil {
+					return "", err
+				}
+			}
+			nextPrimary := openvpn.SetTransport(replaceListenerLine(text, "port ", "port "+strconv.Itoa(port)), "udp")
+			tcpPath := filepath.Join(listenerRoot, "openvpn", openvpn.TCPServerConfigFile)
+			var tcpText string
+			if existing, readErr := readListenerFile(tcpPath, "dev apovpn1\n"); readErr == nil {
+				tcpText = openvpn.SetTransport(replaceListenerLine(existing, "port ", "port "+strconv.Itoa(tcpPort)), "tcp")
+			} else {
+				tcpText = openvpn.DisplayTCPConfig(tcpPort)
+				if listenerRoot != "/var/lib/apadana" {
+					tcpText = strings.ReplaceAll(tcpText, "/var/lib/apadana/openvpn", filepath.Join(listenerRoot, "openvpn"))
+				}
+			}
+			if err = writeListenerFile(tcpPath, tcpText); err != nil {
+				return "", err
+			}
+			if nextPrimary == text {
+				if err = refreshListener(id, -1, tcpPort); err != nil {
+					return "", err
+				}
+				return text, nil
+			}
+			if err = writeListenerFile(path, nextPrimary); err != nil {
+				return "", err
+			}
+			if err = refreshListener(id, port, tcpPort); err != nil {
+				return "", err
+			}
+			return nextPrimary, nil
 		}
+		nextPrimary := replaceListenerLine(text, "port ", "port "+strconv.Itoa(port))
+		if body == "tcp" || body == "udp" {
+			nextPrimary = openvpn.SetTransport(nextPrimary, body)
+		}
+		tcpPath := filepath.Join(listenerRoot, "openvpn", openvpn.TCPServerConfigFile)
+		hadTCP := openvpn.HasTCPConfig(filepath.Join(listenerRoot, "openvpn"))
+		if hadTCP {
+			_ = os.Remove(tcpPath)
+		}
+		if nextPrimary == text && hadTCP {
+			if err = refreshListener(id, -1, 0); err != nil {
+				return "", err
+			}
+			return text, nil
+		}
+		text = nextPrimary
 	case "wireguard":
 		text = replaceListenerLine(text, "ListenPort = ", "ListenPort = "+strconv.Itoa(port))
 	case "anyconnect":

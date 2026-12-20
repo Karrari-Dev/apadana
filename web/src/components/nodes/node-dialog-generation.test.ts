@@ -236,6 +236,14 @@ describe("C01-F28 node dialog generation", () => {
       expect(done).not.toHaveBeenCalled();
     });
   }
+  it("maintain: updates the selected node without submitting a new panel address", async () => {
+    await mount("maintain");
+    await update({ action: "update_agent", target: 2 });
+    expect(view!.root.findAllByProps({ id: "maintain-panel-api" })).toHaveLength(0);
+    await submit();
+    expect(api.updateAgent).toHaveBeenCalledExactlyOnceWith(2, { ssh: expect.objectContaining({ host: "192.0.2.1" }) });
+    expect(api.reconnect).not.toHaveBeenCalled();
+  });
   it("maintain: invalidates a poll when action changes without closing", async () => {
     await mount("maintain"); await submit(); await tick(); await update({ action: "update_agent" });
     await settle(status("success"));

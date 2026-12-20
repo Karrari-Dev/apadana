@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"apadana.local/apadana"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -25,6 +26,10 @@ type Capabilities struct {
 	Nodes                 []PublicNode `json:"nodes"`
 }
 
+func baseCapabilities() Capabilities {
+	return Capabilities{Version: apadana.ReleaseVersion(), Protocols: []string{"wireguard"}, ManagedPolicies: true, Bulk: true, Nodes: []PublicNode{}}
+}
+
 func (s *Service) Catalog(ctx context.Context, hash [32]byte, userID int64) (Capabilities, error) {
 	if e := s.ready(ctx, hash); e != nil {
 		return Capabilities{}, e
@@ -32,7 +37,7 @@ func (s *Service) Catalog(ctx context.Context, hash [32]byte, userID int64) (Cap
 	if userID < 0 || userID != 0 && !publicID(userID) {
 		return Capabilities{}, ErrInvalid
 	}
-	c := Capabilities{Version: "1.0.1", Protocols: []string{"wireguard"}, ManagedPolicies: true, Bulk: true, Nodes: []PublicNode{}}
+	c := baseCapabilities()
 	e := s.shortTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		actor, e := s.actorTx(ctx, tx, hash)
 		if e != nil {

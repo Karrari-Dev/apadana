@@ -38,13 +38,13 @@ func TestNextNodePoolSkipsUsedAndReservedBooks(t *testing.T) {
 		}
 		used = append(used, got)
 	}
-	if err != ErrConflict || len(used) != 245 {
+	if err != ErrConflict || len(used) != 243 {
 		t.Fatal(err, len(used))
 	}
 }
 
 func TestManualCommandCarriesTheNodePool(t *testing.T) {
-	got := ManualCommand("https://panel.example", []string{"wireguard"}, "udp", 41194, 51820, 41143, 41143, "10.81.0.0/16", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+	got := ManualCommand("https://panel.example", []string{"wireguard"}, "udp", 41194, 0, 51820, 41143, 41143, "10.81.0.0/16", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
 	if !strings.Contains(got, "--panel 'https://panel.example:8000'") {
 		t.Fatal("manual command did not use the fixed node port")
 	}
