@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 APADANA_REPO="${APADANA_REPO:-Karrari-Dev/apadana}"
-APADANA_RELEASE_TAG=v1.0.2
+APADANA_RELEASE_TAG=v1.0.3
 set -euo pipefail
 umask 077
 
@@ -108,7 +108,7 @@ PY
 
 release_tag() {
   local tag=${1:-$APADANA_RELEASE_TAG}
-  [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]] || die "expected a version tag such as v1.0.2"
+  [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]] || die "expected a version tag such as v1.0.3"
   printf '%s\n' "$tag"
 }
 
