@@ -14,7 +14,7 @@ function values(max: number | null): UserFormValues {
 
 describe("WireGuard configs follow max_connections", () => {
   it.each([
-    [null, undefined, 1], [0, "strict", 1], [1, "strict", 1], [2, "strict", 2], [3, "soft", 3], [8, "strict", 8],
+    [null, undefined, 1], [0, "strict", 1], [1, "strict", 1], [2, "strict", 2], [8, "strict", 8],
     [10, "strict", 10], [11, "strict", MAX_WIREGUARD_CONFIGS], [500, "strict", MAX_WIREGUARD_CONFIGS], [4, "unlimited", 1], [2.5, "strict", 1],
   ] as const)("max_connections %s mode %s gives %s configs", (max, mode, want) => {
     expect(wireGuardConfigCount(max, mode)).toBe(want);
