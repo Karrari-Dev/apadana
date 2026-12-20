@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { OnlineStatus } from "@/components/users/online-status";
+import { getUserDisplayStatus, getUserStatusBadgeVariant, getUserStatusLabelKey } from "@/lib/user-status";
 import { UserProtocolBadges } from "@/components/users/protocol-badge";
 import { UserFormDialog } from "@/components/users/user-form-dialog";
 import { UnifiedExportModal } from "@/components/users/unified-export-modal";
@@ -249,9 +250,16 @@ export function UserDetailContent({ userId }: { userId: number }) {
             <CardContent className={cn(styles.panel, "space-y-6")}>
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <OnlineStatus online={online} />
-                <Badge variant={user.is_active ? "success" : "muted"}>
-                  {user.is_active ? t("users.status.active") : t("users.status.disabled")}
-                </Badge>
+                {
+                  (() => {
+                    const displayStatus = getUserDisplayStatus(user);
+                    return (
+                      <Badge variant={getUserStatusBadgeVariant(displayStatus)}>
+                        {t(getUserStatusLabelKey(displayStatus))}
+                      </Badge>
+                    );
+                  })()
+                }
                 {user.owner_override && user.is_active ? (
                   <Badge variant="outline" className="font-normal" title={t("users.status.ownerOverrideHint")}>
                     {t("users.status.ownerOverride")}

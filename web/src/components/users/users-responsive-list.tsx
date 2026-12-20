@@ -5,7 +5,7 @@ import { flexRender, type Row, type Table } from "@tanstack/react-table";
 import { ChevronDown } from "lucide-react";
 import { useI18n } from "@/components/providers/i18n-provider";
 import { Button } from "@/components/ui/button";
-import { getUserDisplayStatus } from "@/lib/user-status";
+import { getUserDisplayStatus, getUserStatusLabelKey } from "@/lib/user-status";
 import type { User } from "@/types/api";
 import styles from "./users.module.css";
 
@@ -66,15 +66,16 @@ function UserRows({ row, open, detailId, onToggle, status, online }: {
   return <tbody className={styles.rowGroup} data-user-card={row.original.id} data-selected={row.getIsSelected() || undefined}>
     <tr className={styles.row} data-user-row={row.original.id} data-selected={row.getIsSelected() || undefined}>
       <td className={styles.identity}>
-        {cell(row, "select")}
-        <span className={styles.avatar} data-online={online == null ? "unknown" : online} role="img" aria-label={connectionLabel} title={connectionLabel}>{row.original.username.slice(0, 2).toUpperCase()}</span>
-        <div className={styles.name}>{cell(row, "username")}</div>
+        <div className={styles.identityInner}>
+          {cell(row, "select")}
+          <span className={styles.avatar} data-online={online == null ? "unknown" : online} role="img" aria-label={connectionLabel} title={connectionLabel}>{row.original.username.slice(0, 2).toUpperCase()}</span>
+          <div className={styles.name}>{cell(row, "username")}</div>
+        </div>
       </td>
       <td className={styles.status}>
         <span className={styles.statusPill} data-status={status}>
           {cell(row, "statusDot")}
-          {status === "expired" ? t("users.filters.statusExpired")
-            : row.original.is_active ? t("users.status.active") : t("users.status.disabled")}
+          {t(getUserStatusLabelKey(status))}
         </span>
       </td>
       <td className={styles.protocols}>{cell(row, "protocols")}</td>

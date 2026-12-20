@@ -33,7 +33,7 @@ func TestWireGuardDeviceCountFollowsMaxConnections(t *testing.T) {
 		mode string
 		cap  *int64
 		want int64
-	}{{"strict", nil, 1}, {"strict", n(1), 1}, {"strict", n(2), 2}, {"soft", n(3), 3}, {"strict", n(10), 10}, {"strict", n(11), 10}, {"strict", n(500), 10}, {"unlimited", n(4), 1}, {"unlimited", nil, 1}} {
+	}{{"strict", nil, 1}, {"strict", n(1), 1}, {"strict", n(2), 2}, {"strict", n(10), 10}, {"strict", n(11), 10}, {"strict", n(500), 10}, {"unlimited", n(4), 1}, {"unlimited", nil, 1}} {
 		if got := WireGuardDeviceCount(Policy{ConnectionMode: tc.mode, MaxConnections: tc.cap}); got != tc.want {
 			t.Fatalf("mode %s cap %v: %d devices, want %d", tc.mode, tc.cap, got, tc.want)
 		}

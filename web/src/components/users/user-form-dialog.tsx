@@ -7,7 +7,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import type { Node, User } from "@/types/api";
+import type { Node, TieredSpeedConfig, User } from "@/types/api";
+import { UserTieredSpeedSection, defaultTieredSpeedConfig, validateTieredSpeedConfig } from "@/components/speed-tiers/user-tiered-speed-section";
 import { nodesApi, usersApi } from "@/lib/api/endpoints";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -256,7 +257,9 @@ function buildSchema(
   });
 }
 
-export type UserFormValues = z.infer<ReturnType<typeof buildSchema>>;
+export type UserFormValues = z.infer<ReturnType<typeof buildSchema>> & {
+  tiered_speed?: TieredSpeedConfig;
+};
 
 interface UserFormDialogProps {
   open: boolean;
@@ -564,6 +567,8 @@ export function UserFormDialog({
   const [nodesReady, setNodesReady] = useState(false);
   const [nodesLoadError, setNodesLoadError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [tieredSpeed, setTieredSpeed] = useState<TieredSpeedConfig>(() => defaultTieredSpeedConfig(user?.tiered_speed));
+  const [tieredTouched, setTieredTouched] = useState(false);
   const [limitDraft, setLimitDraft] = useState<LimitDraft>({});
   const nodesInitKeyRef = useRef<string | null>(null);
 
@@ -600,6 +605,8 @@ export function UserFormDialog({
     form.reset(defaultFormValues(user));
     setSubmitError(null);
     setLimitDraft({});
+    setTieredSpeed(defaultTieredSpeedConfig(user?.tiered_speed));
+    setTieredTouched(false);
     if (isCreate && goCapabilities && !goCapabilities.managedPolicies) form.setValue("expiry_type", "none");
     setNodesReady(false);
     setNodesLoadError(null);
@@ -715,7 +722,7 @@ export function UserFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent initialFocus="content" data-users-modal="form" className={`apd-neo-tokens ${shellStyles.dialog} ${styles.dialog}`}>
+      <DialogContent initialFocus="content" data-users-modal="form" className={`apd-neo-tokens min-h-0 overflow-hidden ${shellStyles.dialog} ${styles.dialog}`}>
         <DialogHeader className={styles.dialogHeader}>
           <DialogTitle>
             {isCreate
@@ -734,9 +741,40 @@ export function UserFormDialog({
           className={styles.editorForm}
           onSubmit={form.handleSubmit(async (values) => {
             setSubmitError(null);
-            const payload = isCreate
+            const canUseTiered = !isReseller || Boolean(me?.allow_tiered_speed);
+            const baseKbps = speedToApiPayload(values.speed_limit_value, values.speed_limit_unit).speed_limit_kbps;
+            const capCandidates = [maxSpeedKbps, baseKbps].filter((v): v is number => v != null && v > 0);
+            const effectiveMaxTierMbps = capCandidates.length ? Math.floor(Math.min(...capCandidates) / 1000) : null;
+            if (canUseTiered && tieredSpeed.enabled) {
+              const tierErr = validateTieredSpeedConfig(tieredSpeed, effectiveMaxTierMbps);
+              if (tierErr === "non_decreasing_speed") {
+                setSubmitError(t("tieredSpeed.decreasingError"));
+                return;
+              }
+              if (tierErr === "exceeds_max_speed") {
+                setSubmitError(t("tieredSpeed.exceedsMaxSpeedError", { max: effectiveMaxTierMbps ?? 0 }));
+                return;
+              }
+              if (tierErr) {
+                setSubmitError(t("tieredSpeed.invalidTiersError"));
+                return;
+              }
+            }
+            const tieredPayload = !canUseTiered
+              ? undefined
+              : tieredSpeed.enabled
+                ? {
+                    ...tieredSpeed,
+                    preset_id: isReseller ? null : tieredSpeed.preset_id,
+                    tiers: [...tieredSpeed.tiers].sort((a, b) => a.threshold - b.threshold),
+                  }
+                : tieredTouched || user?.tiered_speed?.enabled
+                  ? { ...tieredSpeed, preset_id: isReseller ? null : tieredSpeed.preset_id, enabled: false }
+                  : undefined;
+            const payload: UserFormValues = isCreate
               ? {
                   ...values,
+                  ...(tieredPayload ? { tiered_speed: tieredPayload } : {}),
                   openvpn_enabled: values.openvpn_enabled && showOpenvpn,
                   wireguard_enabled: values.wireguard_enabled && showWireguard,
                   anyconnect_enabled: values.anyconnect_enabled && showAnyconnect,
@@ -745,6 +783,7 @@ export function UserFormDialog({
               : {
                   ...values,
                   is_active: form.formState.touchedFields.is_active ? values.is_active : undefined,
+                  ...(tieredPayload ? { tiered_speed: tieredPayload } : {}),
                 };
             try {
               await onSubmit(payload);
@@ -857,6 +896,29 @@ export function UserFormDialog({
                 <p className="text-sm text-destructive">{String(errors.speed_limit_value.message)}</p>
               ) : null}
             </div>
+            {isReseller && me?.tiered_speed?.enabled ? (
+              <div className="sm:col-span-2 rounded-[10px] border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+                {t("tieredSpeed.resellerEnforcedNotice")}
+              </div>
+            ) : null}
+            {!isReseller || me?.allow_tiered_speed ? (
+              <UserTieredSpeedSection
+                value={tieredSpeed}
+                hasFiniteVolume={volumeValue != null && volumeValue > 0}
+                disabled={Boolean(goCapabilities && !goCapabilities.managedPolicies)}
+                open={open}
+                allowPresets={!isReseller}
+                maxSpeedMbps={(() => {
+                  const baseKbps = speedToApiPayload(speedValue, form.watch("speed_limit_unit")).speed_limit_kbps;
+                  const caps = [maxSpeedKbps, baseKbps].filter((v): v is number => v != null && v > 0);
+                  return caps.length ? Math.floor(Math.min(...caps) / 1000) : null;
+                })()}
+                onChange={(next) => {
+                  setTieredSpeed(next);
+                  setTieredTouched(true);
+                }}
+              />
+            ) : null}
             <div className="space-y-2">
               <Label htmlFor="max_connections">{t("users.form.maxConnections")}</Label>
               <Input
@@ -919,7 +981,6 @@ export function UserFormDialog({
                 placeholder={t("users.form.notePlaceholder")}
                 {...form.register("note")}
               />
-              <p className="text-xs text-muted-foreground">{t("users.form.noteHint")}</p>
             </div>
           </div>
           </DialogSelectGroup>

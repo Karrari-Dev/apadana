@@ -21,26 +21,27 @@
 .listScroll { overflow-x: auto; padding: 2px; }
 .table { inline-size: 100%; min-inline-size: 920px; border-collapse: separate; border-spacing: 0 8px; table-layout: fixed; font-size: 12px; }
 .table th { padding: 0 12px 8px; color: var(--muted-foreground); font-size: 10px; font-weight: 600; text-align: start; white-space: nowrap; }
-.table th:nth-child(1) { inline-size: 20%; }
-.table th:nth-child(2) { inline-size: 8%; }
-.table th:nth-child(3) { inline-size: 11%; }
-.table th:nth-child(4) { inline-size: 18%; }
-.table th:nth-child(5) { inline-size: 8%; }
-.table th:nth-child(6) { inline-size: 10%; }
+.table th:nth-child(1) { inline-size: 21%; }
+.table th:nth-child(2) { inline-size: 11%; }
+.table th:nth-child(3) { inline-size: 12%; }
+.table th:nth-child(4) { inline-size: 17%; }
+.table th:nth-child(5) { inline-size: 7%; }
+.table th:nth-child(6) { inline-size: 9%; }
 .table th:nth-child(7) { inline-size: 6%; }
-.table th:nth-child(8) { inline-size: 19%; }
+.table th:nth-child(8) { inline-size: 17%; }
 .nameHeading { display: flex; align-items: center; gap: 12px; }
 .row { box-shadow: var(--apd-neo-user-row); border-radius: 15px; background: var(--apd-neo-surface); transition: box-shadow .2s ease; }
 .row > td { padding: 14px 10px; vertical-align: middle; }
 .row > td:first-child { border-start-start-radius: 15px; border-end-start-radius: 15px; }
 .row > td:last-child { border-start-end-radius: 15px; border-end-end-radius: 15px; }
 .identity { min-inline-size: 0; }
-.identity > :global(button[role="checkbox"]) { vertical-align: middle; margin-inline: 2px 10px; }
-.avatar { position: relative; display: inline-grid; place-items: center; inline-size: 33px; block-size: 33px; margin-inline-end: 10px; vertical-align: middle; border: 1px solid var(--border); border-radius: 12px; color: var(--panel-icon-accent); font-size: 11px; font-weight: 600; }
+.identityInner { display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; min-inline-size: 0; inline-size: 100%; }
+.identityInner > :global(button[role="checkbox"]) { flex: 0 0 auto; margin-inline: 2px 0; }
+.avatar { position: relative; flex: 0 0 auto; display: inline-grid; place-items: center; inline-size: 33px; block-size: 33px; border: 1px solid var(--border); border-radius: 12px; color: var(--panel-icon-accent); font-size: 11px; font-weight: 600; }
 .avatar::after { content: ""; position: absolute; inset-inline-end: -2px; inset-block-end: -2px; inline-size: 9px; block-size: 9px; border-radius: 50%; background: var(--muted-foreground); box-shadow: 0 0 0 2px var(--apd-neo-surface); }
 .avatar[data-online="true"]::after { background: var(--success); }
 .avatar[data-online="unknown"]::after { display: none; }
-.name { display: inline-flex; min-inline-size: 0; max-inline-size: calc(100% - 76px); vertical-align: middle; }
+.name { display: flex; flex: 1 1 0%; min-inline-size: 0; overflow: hidden; }
 .name :global(.user-name) { display: block; min-inline-size: 0; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .ownedName { display: grid; min-inline-size: 0; gap: 1px; align-self: center; }
 .ownedNameLine { display: flex; min-inline-size: 0; align-items: baseline; gap: 4px; white-space: nowrap; line-height: 14px; }
@@ -50,6 +51,7 @@
 .name > div > span { font-size: 9px; line-height: 1.4; }
 .statusPill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 18px; box-shadow: var(--apd-neo-dialog-inset); color: var(--success); font-size: 10px; white-space: nowrap; }
 .statusPill[data-status="expired"] { color: var(--warning); }
+.statusPill[data-status="exhausted"] { color: var(--destructive); }
 .statusPill[data-status="disabled"] { color: var(--muted-foreground); }
 .protocols > div { gap: 4px; }
 .protocols :global(.protocol-badge) { padding: 2px 5px; font-size: 9px; border-radius: 6px; }
@@ -138,8 +140,9 @@
   .row:hover { box-shadow: none; }
   .row > td { padding: 0; min-inline-size: 0; }
   .row .inlineSpeed, .row .inlineConnections { display: none; }
-  .identity { grid-area: identity; display: flex; align-items: center; gap: 8px; }
-  .identity > :global(button[role="checkbox"]) { margin: 0; }
+  .identity { grid-area: identity; min-inline-size: 0; }
+  .identityInner { gap: 8px; }
+  .identityInner > :global(button[role="checkbox"]) { margin: 0; }
   .row .status { grid-area: status; text-align: end; }
   .row .usage { grid-area: usage; }
   .row .protocols { grid-area: protocol; }
@@ -178,7 +181,7 @@
 @media (pointer: coarse) { .rowMenu :global([role="menuitem"]) { min-block-size: 44px; } }
 @media (prefers-reduced-motion: reduce) { .row { transition: none; } }
 
-.dialog[data-users-modal] { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; inline-size: min(820px, calc(var(--app-layout-width) - 32px)); max-inline-size: none; max-width: none; }
+.dialog[data-users-modal] { display: flex; flex-direction: column; gap: 0; padding: 0; min-block-size: 0; overflow: hidden; overflow: clip; inline-size: min(820px, calc(var(--app-layout-width) - 32px)); max-inline-size: none; max-width: none; }
 .dialog[data-users-modal="bulk"] { inline-size: min(900px, calc(var(--app-layout-width) - 32px)); }
 .dialog[data-users-modal="subscription"], .dialog[data-users-modal="export"] { inline-size: min(760px, calc(var(--app-layout-width) - 32px)); }
 .dialogHeader { flex: 0 0 auto; padding: 24px 64px 18px 24px; border-block-end: 1px solid var(--border); text-align: start; }
@@ -187,7 +190,7 @@
 .dialogHeader > :last-child { font-size: 12px; line-height: 1.7; }
 .dialogHeader svg { color: var(--panel-icon-accent); }
 .editorForm { display: flex; flex: 1 1 auto; flex-direction: column; min-block-size: 0; overflow: hidden; }
-.dialogBody { display: flex; flex: 1 1 auto; flex-direction: column; min-block-size: 0; min-inline-size: 0; gap: 20px; overflow: auto; overscroll-behavior: contain; padding: 20px 24px 24px; scroll-padding-block: 14px; }
+.dialogBody { display: flex; flex: 1 1 auto; flex-direction: column; min-block-size: 0; min-inline-size: 0; gap: 20px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 20px 24px 24px; scroll-padding-block: 14px; }
 .dialogBody > * { min-inline-size: 0; }
 .dialogActions { display: flex; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin: 0; padding: 18px 24px max(18px, env(safe-area-inset-bottom)); border-block-start: 1px solid var(--border); background: var(--panel-surface); }
 .dialogActions > button, .dialogActions > a { min-block-size: 44px; min-inline-size: 112px; }

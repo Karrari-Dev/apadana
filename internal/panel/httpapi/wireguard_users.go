@@ -93,6 +93,7 @@ type wgUserDTO struct {
 	WireGuardSync   []wgservice.WireGuardSync  `json:"wireguard_sync"`
 	WireGuardPolicy *wgservice.WireGuardPolicy `json:"wireguard_policy"`
 	LocationSync    string                     `json:"location_sync,omitempty"`
+	TieredSpeed     *wgservice.TieredSpeedState `json:"tiered_speed,omitempty"`
 }
 
 func (wgUserDTO) String() string               { return "httpapi.WireGuardUserDTO[redacted]" }
@@ -821,6 +822,16 @@ func wgUserPatch(body map[string]json.RawMessage) (wgservice.ChangeInput, error)
 		case "expiry_days":
 			out.Policy.ExpiryDays.Present = true
 			out.Policy.ExpiryDays.Value, err = wgNullableInt(raw)
+		case "tiered_speed":
+			if wgNull(raw) {
+				out.TieredSpeed = &wgservice.TieredSpeedInput{Enabled: false}
+			} else {
+				var ts wgservice.TieredSpeedInput
+				err = wgDecode(raw, &ts)
+				if err == nil {
+					out.TieredSpeed = &ts
+				}
+			}
 		case "expiry_date":
 			out.Policy.ExpiryAt.Present = true
 			if !wgNull(raw) {
@@ -850,8 +861,10 @@ func wgUserPatch(body map[string]json.RawMessage) (wgservice.ChangeInput, error)
 			check.NodeIDs.Value = append(check.NodeIDs.Value, fmt.Sprintf("00000000-0000-4000-8000-%012x", i+1))
 		}
 	}
-	if _, _, err := users.CanonicalChange(check); err != nil {
-		return wgservice.ChangeInput{}, ErrInvalid
+	if out.TieredSpeed == nil || out.Username.Present || out.Note.Present || out.Tags.Present || out.Active.Present || out.NodeIDs.Present || out.Policy.VolumeBytes.Present || out.Policy.SpeedKbps.Present || out.Policy.MaxConnections.Present || out.Policy.ConnectionMode.Present || out.Policy.OpenVPNEnabled.Present || out.Policy.WireGuardEnabled.Present || out.Policy.AnyConnectEnabled.Present || out.Policy.L2TPEnabled.Present || out.Policy.ExpiryType.Present || out.Policy.ExpiryDays.Present || out.Policy.ExpiryAt.Present || len(out.Credentials()) > 0 {
+		if _, _, err := users.CanonicalChange(check); err != nil {
+			return wgservice.ChangeInput{}, ErrInvalid
+		}
 	}
 	return out, nil
 }
@@ -893,6 +906,7 @@ func wgCreateInput(p wgservice.ChangeInput) (wgservice.CreateInput, error) {
 	in.OpenVPNPassword = append([]byte(nil), p.OpenVPNPassword...)
 	in.AnyConnectPassword = append([]byte(nil), p.AnyConnectPassword...)
 	in.L2TPPassword = append([]byte(nil), p.L2TPPassword...)
+	in.TieredSpeed = p.TieredSpeed
 	return in, nil
 }
 
@@ -982,6 +996,13 @@ func (h *wireGuardUsersHandler) publicUsers(ctx context.Context, hash [32]byte, 
 	for i := range out {
 		if state := states[out[i].ID]; state != "" {
 			out[i].LocationSync = state
+		}
+	}
+	if tiered, err := h.service.TieredSpeedStates(ctx, hash, accounts); err == nil {
+		for i := range out {
+			if st := tiered[out[i].ID]; st != nil {
+				out[i].TieredSpeed = st
+			}
 		}
 	}
 	return out, nil

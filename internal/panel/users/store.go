@@ -262,7 +262,7 @@ func validPolicy(p Policy) bool {
 	if p.VolumeBytes != nil && *p.VolumeBytes < 0 || p.SpeedKbps != nil && (*p.SpeedKbps < 0 || *p.SpeedKbps > 100000000) || p.MaxConnections != nil && *p.MaxConnections < 1 || p.WireGuardDevices < 1 || p.WireGuardDevices > MaxWireGuardDevices {
 		return false
 	}
-	if p.ConnectionMode != "strict" && p.ConnectionMode != "soft" && p.ConnectionMode != "unlimited" {
+	if p.ConnectionMode != "strict" && p.ConnectionMode != "unlimited" {
 		return false
 	}
 	switch p.ExpiryType {
@@ -698,7 +698,7 @@ func canonicalChange(c Change) (Change, error) {
 	if p.VolumeBytes.Present && p.VolumeBytes.Value != nil && *p.VolumeBytes.Value < 0 || p.SpeedKbps.Present && p.SpeedKbps.Value != nil && (*p.SpeedKbps.Value < 0 || *p.SpeedKbps.Value > 100000000) || p.MaxConnections.Present && p.MaxConnections.Value != nil && (*p.MaxConnections.Value < 1 || *p.MaxConnections.Value > MaxSimultaneousConnections) {
 		return Change{}, ErrInvalid
 	}
-	if p.ConnectionMode.Present && p.ConnectionMode.Value != "strict" && p.ConnectionMode.Value != "soft" && p.ConnectionMode.Value != "unlimited" || p.ExpiryType.Present && p.ExpiryType.Value != "none" && p.ExpiryType.Value != "fixed" && p.ExpiryType.Value != "duration_days" && p.ExpiryType.Value != "first_connection" || p.ExpiryDays.Present && p.ExpiryDays.Value != nil && (*p.ExpiryDays.Value < 1 || *p.ExpiryDays.Value > 3650) {
+	if p.ConnectionMode.Present && p.ConnectionMode.Value != "strict" && p.ConnectionMode.Value != "unlimited" || p.ExpiryType.Present && p.ExpiryType.Value != "none" && p.ExpiryType.Value != "fixed" && p.ExpiryType.Value != "duration_days" && p.ExpiryType.Value != "first_connection" || p.ExpiryDays.Present && p.ExpiryDays.Value != nil && (*p.ExpiryDays.Value < 1 || *p.ExpiryDays.Value > 3650) {
 		return Change{}, ErrInvalid
 	}
 	if len(c.Credentials) > 0 {

@@ -35,6 +35,7 @@ type ChangeInput struct {
 	OpenVPNPassword    []byte
 	AnyConnectPassword []byte
 	L2TPPassword       []byte
+	TieredSpeed        *TieredSpeedInput
 }
 
 func (in ChangeInput) Credentials() []string {
@@ -86,6 +87,7 @@ type mutationRequest struct {
 	deferred           bool
 	removeAll          bool
 	target             *users.Intent
+	tieredSpeed        *TieredSpeedInput
 }
 type placementIntent struct {
 	node, peer, action           string
@@ -198,7 +200,7 @@ func (s *Service) changeRequest(ctx context.Context, op string, id, revision int
 	sum := sha256.Sum256(raw)
 	control := actionControl{OperationID: op, Kind: "change", UserID: id, ExpectedRevision: revision, PatchDigest: hex.EncodeToString(sum[:]), NodeSelectors: selectors, ResetDuration: input.resetDuration}
 	encoded, err := encodeControl(control)
-	return mutationRequest{control: control, raw: encoded, change: c, openVPNPassword: append([]byte(nil), input.OpenVPNPassword...), anyConnectPassword: append([]byte(nil), input.AnyConnectPassword...), l2tpPassword: append([]byte(nil), input.L2TPPassword...)}, err
+	return mutationRequest{control: control, raw: encoded, change: c, openVPNPassword: append([]byte(nil), input.OpenVPNPassword...), anyConnectPassword: append([]byte(nil), input.AnyConnectPassword...), l2tpPassword: append([]byte(nil), input.L2TPPassword...), tieredSpeed: input.TieredSpeed}, err
 }
 func (s *Service) Get(ctx context.Context, hash [32]byte, id int64) (users.Account, error) {
 	if err := s.ready(ctx, hash); err != nil {
@@ -1292,6 +1294,13 @@ func (s *Service) mutate(ctx context.Context, hash [32]byte, request mutationReq
 				return err
 			}
 		}
+		tieredSpeedChanged := false
+		if request.control.Kind == "change" {
+			tieredSpeedChanged, err = s.applyUserTieredSpeedTx(ctx, tx, actor.Role, after, request.tieredSpeed, false)
+			if err != nil {
+				return err
+			}
+		}
 		if err = s.ensureOpenVPNAccount(ctx, tx, after, request.openVPNPassword); err != nil {
 			return err
 		}
@@ -1307,6 +1316,11 @@ func (s *Service) mutate(ctx context.Context, hash [32]byte, request mutationReq
 		proof, err := s.applyPlacements(ctx, tx, after, snapshot)
 		if err != nil {
 			return err
+		}
+		if tieredSpeedChanged && len(snapshot.placements) == 0 && after.Active {
+			if err = s.pushLocalWireGuardSpeedTx(ctx, tx, after); err != nil {
+				return err
+			}
 		}
 		if err = s.recordAction(ctx, tx, actor.ID, request, proof); err != nil {
 			return err
@@ -1346,6 +1360,13 @@ func (s *Service) change(ctx context.Context, hash [32]byte, op string, id, expe
 	}
 	if err := s.applyShopSpeed(ctx, hash, id, &input, actor.Role == "reseller"); err != nil {
 		return MutationResult{}, err
+	}
+	if input.TieredSpeed != nil && !hasUserFields(input) {
+		account, err := s.UpdateUserTieredSpeed(ctx, hash, id, *input.TieredSpeed)
+		if err != nil {
+			return MutationResult{}, err
+		}
+		return MutationResult{Account: account}, nil
 	}
 	revision := expectedRevision
 	deadline := time.Now().Add(changeSettleWait)

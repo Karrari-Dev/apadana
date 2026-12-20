@@ -915,7 +915,7 @@ export function BulkOperationsDialog({
         onOpenChange(next);
       }}
     >
-      <DialogContent initialFocus="content" data-users-modal="bulk" className={`apd-neo-tokens ${shellStyles.dialog} ${styles.dialog}`}>
+      <DialogContent initialFocus="content" data-users-modal="bulk" className={`apd-neo-tokens min-h-0 overflow-hidden ${shellStyles.dialog} ${styles.dialog}`}>
         <DialogHeader className={styles.dialogHeader}>
           <DialogTitle className="flex items-center gap-2">
             <Layers className="h-5 w-5 shrink-0" />

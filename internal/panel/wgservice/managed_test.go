@@ -134,7 +134,7 @@ func TestProfileSlotsKeepsTheLowestAddress(t *testing.T) {
 func TestManagedPolicyMetadataAndFixedPrecision(t *testing.T) {
 	p := users.Policy{WireGuardEnabled: true, ExpiryType: "none", ConnectionMode: "strict"}
 	q := p
-	q.ConnectionMode = "soft"
+	q.ConnectionMode = "unlimited"
 	if !sameEnforcement(p, q) {
 		t.Fatal("unbounded connection mode metadata caused native ensure")
 	}

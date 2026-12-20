@@ -216,6 +216,11 @@ func (s *Service) readDesiredTemplate(ctx context.Context, tx pgx.Tx, a users.Ac
 		return v, ErrStorage
 	}
 	v.DeadlineUnix = deadline
+	if override, err := s.effectiveSpeedOverrideTx(ctx, tx, a.ResourceID); err != nil {
+		return v, err
+	} else if override != nil {
+		v.SpeedKbps = override
+	}
 	return v, nil
 }
 func (s *Service) ensureDesiredPolicy(ctx context.Context, tx pgx.Tx, a users.Account) error {

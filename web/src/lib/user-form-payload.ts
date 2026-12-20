@@ -57,6 +57,7 @@ export function formValuesToUserPayload(
     anyconnect_enabled: values.anyconnect_enabled,
     l2tp_ipsec_enabled: values.l2tp_ipsec_enabled,
     node_ids: values.node_ids ?? [],
+    ...(values.tiered_speed !== undefined ? { tiered_speed: values.tiered_speed } : {}),
   };
 
   if (mode === "edit") {

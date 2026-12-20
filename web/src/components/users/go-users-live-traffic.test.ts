@@ -7,6 +7,7 @@ const fixture = vi.hoisted(() => ({
   countError: false,
   ownerStats: { total: 14, active: 8, online: 3, expired: 2 },
   search: "",
+  prefix: "",
   shops: [{ id: 12, username: "ExactShop" }],
   actorRole: "admin",
   queryOptions: new Map<string, Record<string, unknown>>(),
@@ -45,7 +46,7 @@ vi.mock("@/hooks/use-live-sessions", () => ({
 }));
 vi.mock("@/components/providers/admin-session-provider", () => ({ useAdminSession: () => ({ id: 1, role: fixture.actorRole, permissions: ["users.write"] }) }));
 vi.mock("@/components/providers/i18n-provider", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
-vi.mock("@/components/providers/panel-prefix-provider", () => ({ usePanelPrefix: () => ({ path: (path: string) => path }) }));
+vi.mock("@/components/providers/panel-prefix-provider", () => ({ usePanelPath: () => (route: string) => fixture.prefix ? `/${fixture.prefix}${route}` : route }));
 vi.mock("@/hooks/use-reseller-scope", () => ({ useResellerScope: () => ({ allowedProtocols: undefined }) }));
 vi.mock("@/components/users/users-list-filters", () => ({ UsersListFilters: () => null }));
 vi.mock("@/components/layout/shell-heading", () => ({ ShellHeading: ({ children }: { children: ReactNode }) => children }));
@@ -164,7 +165,7 @@ describe("Go Users refresh cadence", () => {
     const query = fixture.queryOptions.get("go-users")!;
     const interval = query.refetchInterval as (query: { state: { data?: { items: unknown[] } } }) => number;
     expect(interval({ state: { data: { items: fixture.users } } })).toBe(15_000);
-    expect(interval({ state: { data: { items: [{ node_sync_state: "pending" }] } } })).toBe(3_000);
+    expect(interval({ state: { data: { items: [{ node_sync_state: "pending" }] } } })).toBe(2_000);
     expect(query.refetchOnMount).toBe(true);
     expect(query.refetchIntervalInBackground).toBe(false);
   });
@@ -177,5 +178,18 @@ describe("Go Users refresh cadence", () => {
     expect(fixture.queryOptions.get("traffic")).toMatchObject({
       refetchInterval: 15_000, refetchIntervalInBackground: false, refetchOnMount: true,
     });
+  });
+
+  it("preserves custom panel prefix on user row and detail back links", () => {
+    fixture.prefix = "drillpanel";
+    try {
+      const listHtml = renderToStaticMarkup(createElement(GoUsersPage, {}));
+      expect(listHtml).toContain('href="/drillpanel/users/7"');
+      expect(listHtml).toContain('href="/drillpanel/users/8"');
+      const detailHtml = renderToStaticMarkup(createElement(GoUsersPage, { userID: 7 }));
+      expect(detailHtml).toContain('href="/drillpanel/users"');
+    } finally {
+      fixture.prefix = "";
+    }
   });
 });

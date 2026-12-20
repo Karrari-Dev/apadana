@@ -7,7 +7,7 @@ import { Link2, Layers, MoreHorizontal, PackageOpen, Pencil, Plus, Power, PowerO
 import { toast } from "sonner";
 import Link from "next/link";
 import { useI18n } from "@/components/providers/i18n-provider";
-import { usePanelPrefix } from "@/components/providers/panel-prefix-provider";
+import { usePanelPath } from "@/components/providers/panel-prefix-provider";
 import { useAdminSession } from "@/components/providers/admin-session-provider";
 import { useGoUsersFilters } from "@/hooks/use-go-users-filters";
 import { goUsersAddress } from "@/lib/go-users-filters";
@@ -27,7 +27,9 @@ import { userSyncHint, userSyncHintIsError, usersHaveInFlightSync } from "@/lib/
 import { CHART_REFRESH_MS, LIST_REFRESH_MS, LIVE_POLL_MS, USER_SYNC_POLL_MS } from "@/lib/realtime-config";
 import { UserFormDialog, type UserFormValues } from "@/components/users/user-form-dialog";
 import { UserSubscriptionDialog } from "@/components/users/user-subscription-dialog";
+import { StatusDot } from "@/components/enterprise/status-dot";
 import { UsersResponsiveList } from "@/components/users/users-responsive-list";
+import { getUserDisplayStatus, getUserStatusDotVariant } from "@/lib/user-status";
 import { UnifiedExportModal } from "@/components/users/unified-export-modal";
 import { UserActiveToggle } from "@/components/users/user-active-toggle";
 import { UserProtocolBadges } from "@/components/users/protocol-badge";
@@ -135,7 +137,7 @@ export function GoUserSessions({ sessions, loading, error, reload }: {
 }
 export function GoUsersPage({ userID }: { userID?: number }) {
   const { t } = useI18n();
-  const { path } = usePanelPrefix();
+  const path = usePanelPath();
   const queryClient = useQueryClient();
   const session = useAdminSession();
   const isReseller = session?.role === "reseller";
@@ -360,7 +362,7 @@ export function GoUsersPage({ userID }: { userID?: number }) {
         <span className={styles.ownerLabel} data-user-owner title={ownerLabel}>{ownerLabel}</span>
       </span>;
     } },
-    { id: "statusDot", cell: ({ row }) => <span className={`inline-block h-2 w-2 rounded-full ${row.original.is_active ? "bg-success" : "bg-muted-foreground"}`} /> },
+    { id: "statusDot", cell: ({ row }) => <StatusDot variant={getUserStatusDotVariant(getUserDisplayStatus(row.original))} /> },
     { id: "protocols", cell: ({ row }) => <UserProtocolBadges user={row.original} /> },
     { id: "usage", cell: ({ row }) => (
       <UsageBar

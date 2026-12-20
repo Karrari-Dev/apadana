@@ -72,7 +72,7 @@ import {
 } from "@/lib/bulk-chunks";
 import { canManageResellers, canWriteUsers } from "@/lib/permissions";
 import { BulkProgressBanner } from "@/components/users/bulk-progress-banner";
-import { getUserDisplayStatus } from "@/lib/user-status";
+import { getUserDisplayStatus, getUserStatusDotVariant } from "@/lib/user-status";
 import { UserExpiryCell } from "@/components/users/user-expiry-cell";
 import { UserConnectionsCell } from "@/components/users/user-connections-cell";
 import { parseOnlineCounts } from "@/lib/user-connections";
@@ -126,10 +126,7 @@ const UnifiedExportModal = dynamic(
 const PAGE_SIZE = 50;
 
 function statusDotVariant(user: User) {
-  const s = getUserDisplayStatus(user);
-  if (s === "active") return "success" as const;
-  if (s === "expired") return "warning" as const;
-  return "muted" as const;
+  return getUserStatusDotVariant(getUserDisplayStatus(user));
 }
 
 export default function UsersPageContent() {

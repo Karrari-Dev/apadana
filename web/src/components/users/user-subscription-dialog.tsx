@@ -112,7 +112,7 @@ export function UserSubscriptionDialog({ user, open, onOpenChange }: UserSubscri
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent initialFocus="content" data-users-modal="subscription" className={`apd-neo-tokens ${shellStyles.dialog} ${styles.dialog}`}>
+      <DialogContent initialFocus="content" data-users-modal="subscription" className={`apd-neo-tokens min-h-0 overflow-hidden ${shellStyles.dialog} ${styles.dialog}`}>
         <DialogHeader className={styles.dialogHeader}>
           <DialogTitle className="flex items-center gap-2">
             <Link2 className="h-5 w-5 text-info" />

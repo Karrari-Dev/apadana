@@ -953,7 +953,7 @@ func trimAccount(ctx context.Context, account desiredAccount) {
 		}
 	}
 	for _, extra := range overflowSeats(account.ConnectionMode, room, seats) {
-		if extra.Protocol == "wireguard" && account.ConnectionMode != "soft" {
+		if extra.Protocol == "wireguard" {
 			continue
 		}
 		_ = killSession(ctx, extra.Protocol, account.Username, extra.ID)
